@@ -11,16 +11,11 @@ abstract class TestCase extends BaseTestCase
 
     protected function setUp(): void
     {
-        // Force sqlite in-memory for tests and disable foreign keys BEFORE parent::setUp()
-        // to avoid environment overrides and prevent _temp_ table corruption during migrations
-        putenv('DB_CONNECTION=sqlite');
-        putenv('DB_DATABASE=:memory:');
-        putenv('DB_FOREIGN_KEYS=false');
-        
         parent::setUp();
 
-        // Confirm foreign keys are disabled
-        config(['database.connections.sqlite.foreign_key_constraints' => false]);
+        if (DB::connection()->getDriverName() === 'sqlite') {
+            config(['database.connections.sqlite.foreign_key_constraints' => false]);
+        }
 
         $this->withoutVite();
 

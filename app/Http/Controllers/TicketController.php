@@ -710,7 +710,7 @@ class TicketController extends Controller
             return response()->json(['error' => __('messages.this_ticket_is_not_valid')], 200);
         }
 
-        if (! $entry) {
+        if (! $entry || $entry->secret !== $secret) {
             return response()->json(['error' => __('messages.this_ticket_is_not_valid')], 200);
         }
 
@@ -730,12 +730,15 @@ class TicketController extends Controller
             return response()->json(['error' => __('messages.this_ticket_is_refunded')], 200);
         }
 
-        $data = new \stdClass();
-        if (! $entry->scanned_at) {
-            $entry->scanned_at = now();
-            $entry->save();
+        $updated = SaleTicketEntry::whereKey($entry->id)
+            ->whereNull('scanned_at')
+            ->update(['scanned_at' => now()]);
+
+        if (! $updated) {
+            return response()->json(['error' => __('messages.already_marked_as_used')], 200);
         }
 
+        $data = new \stdClass();
         $sale->load(['saleTickets.ticket', 'saleTickets.entries']);
 
         $data->attendee = $sale->name;

@@ -238,14 +238,12 @@ class ApiTicketController extends Controller
     {
         $validated = $request->validate([
             'code' => ['required', 'string'],
-            'sale_ticket_id' => ['nullable', 'integer'],
-            'seat_number' => ['nullable', 'string', 'max:255'],
+            'event_id' => ['sometimes', 'required', 'string', 'max:255'],
         ]);
 
         $code = $validated['code'];
 
-        // Diagnostic log
-        Log::info('scan_by_code: attempt', ['code' => $code, 'user_id' => $request->user() ? $request->user()->id : null]);
+        Log::info('scan_by_code: attempt', ['user_id' => $request->user() ? $request->user()->id : null]);
 
         // 1) Try lookup by entry secret (web QR)
         $entry = SaleTicketEntry::with(['saleTicket.sale', 'saleTicket.ticket'])
@@ -263,6 +261,10 @@ class ApiTicketController extends Controller
             if ($user && ! $user->canEditEvent($sale->event)) {
                 Log::info('scan_by_code: unauthorized_entry', ['sale_id' => $sale->id, 'user_id' => $user ? $user->id : null]);
                 return response()->json(['error' => 'You are not authorized to scan this ticket'], 403);
+            }
+
+            if (isset($validated['event_id']) && $validated['event_id'] !== UrlUtils::encodeId($sale->event_id)) {
+                return response()->json(['code' => 'wrong_event', 'error' => 'This ticket is for a different event'], 409);
             }
 
             // Date check: use event timezone
@@ -283,11 +285,15 @@ class ApiTicketController extends Controller
                 return response()->json(['error' => 'This ticket is refunded'], 400);
             }
 
-            // Mark entry scanned if not already
-            if ($entry->scanned_at === null) {
-                $entry->scanned_at = now();
-                $entry->save();
+            $scannedAt = now();
+            $updated = SaleTicketEntry::whereKey($entry->id)
+                ->whereNull('scanned_at')
+                ->update(['scanned_at' => $scannedAt]);
+
+            if (! $updated) {
+                return response()->json(['code' => 'already_used', 'error' => 'This ticket has already been used'], 409);
             }
+            $entry->scanned_at = $scannedAt;
 
             // Reload entries to reflect updated usage status
             $sale->load(['saleTickets.entries']);
@@ -317,121 +323,38 @@ class ApiTicketController extends Controller
             ], 201, [], JSON_PRETTY_PRINT);
         }
 
-        // 2) Fallback: lookup sale by sale secret
-        $sale = Sale::with(['event', 'saleTickets.ticket', 'saleTickets.entries'])
+        $sale = Sale::with('event')
             ->where('secret', $code)
             ->where('is_deleted', false)
             ->first();
 
         if (! $sale) {
-            Log::info('scan_by_code: not_found', ['code' => $code]);
+            Log::info('scan_by_code: not_found', ['user_id' => $request->user() ? $request->user()->id : null]);
             return response()->json(['error' => 'Ticket not found'], 404);
         }
 
-        // Auth
         $user = $request->user();
-        // Allow anonymous scanning; if a user is present ensure they have permission
         if ($user && ! $user->canEditEvent($sale->event)) {
             Log::info('scan_by_code: unauthorized_sale', ['sale_id' => $sale->id]);
             return response()->json(['error' => 'You are not authorized to scan this ticket'], 403);
         }
 
-        // Date check: use event timezone
-        $tz = $sale->event->timezone ?: config('app.timezone', 'UTC');
-        $eventDateLocal = Carbon::parse($sale->event_date, 'UTC')->setTimezone($tz)->toDateString();
-        $todayLocal = now($tz)->toDateString();
-        if ($eventDateLocal !== $todayLocal) {
-            return response()->json(['error' => 'This ticket is not valid for today'], 400);
+        if (isset($validated['event_id']) && $validated['event_id'] !== UrlUtils::encodeId($sale->event_id)) {
+            return response()->json(['code' => 'wrong_event', 'error' => 'This ticket is for a different event'], 409);
         }
-
-        // Status checks
-        if ($sale->status === 'unpaid') {
-            return response()->json(['error' => 'This ticket is not paid'], 400);
-        } elseif ($sale->status === 'cancelled') {
-            return response()->json(['error' => 'This ticket is cancelled'], 400);
-        } elseif ($sale->status === 'refunded') {
-            return response()->json(['error' => 'This ticket is refunded'], 400);
-        }
-
-        // Determine which sale_ticket to scan
-        if (isset($validated['sale_ticket_id'])) {
-            $saleTicket = $sale->saleTickets->firstWhere('id', $validated['sale_ticket_id']);
-            if (! $saleTicket) {
-                Log::info('scan_by_code: sale_ticket_not_found', ['sale_id' => $sale->id, 'sale_ticket_id' => $validated['sale_ticket_id']]);
-                return response()->json(['error' => 'Sale ticket not found'], 404);
-            }
-        } else {
-            $saleTicket = $sale->saleTickets->first();
-            if (! $saleTicket) {
-                Log::info('scan_by_code: no_tickets_in_sale', ['sale_id' => $sale->id]);
-                return response()->json(['error' => 'No tickets found in this sale'], 404);
-            }
-        }
-
-        // Create new entry and mark as scanned
-        $newEntry = SaleTicketEntry::create([
-            'sale_ticket_id' => $saleTicket->id,
-            'secret' => Str::random(24),
-            'seat_number' => $validated['seat_number'] ?? mt_rand(1, 65535),
-            'scanned_at' => now(),
-        ]);
-
-        Log::info('scan_by_code: created_entry', ['entry_id' => $newEntry->id, 'sale_id' => $sale->id]);
-
-        // Reload entries to reflect updated usage status
-        $sale->load(['saleTickets.entries']);
 
         return response()->json([
-            'data' => [
-                'sale_id' => $sale->id,
-                'entry_id' => $newEntry->id,
-                'scanned_at' => $newEntry->scanned_at->toIsoString(),
-                'sale' => [
-                    'id' => $sale->id,
-                    'status' => $sale->status,
-                    'name' => $sale->name,
-                    'email' => $sale->email,
-                    'event_id' => $sale->event_id,
-                    'event' => $sale->event ? $sale->event->toApiData() : null,
-                    'tickets' => $sale->saleTickets->map(function ($st) {
-                        return [
-                            'id' => $st->id,
-                            'ticket_id' => $st->ticket_id,
-                            'quantity' => $st->quantity,
-                            'usage_status' => $st->usage_status,
-                        ];
-                    })->values()->all(),
-                ],
-            ],
-        ], 201, [], JSON_PRETTY_PRINT);
+            'code' => 'individual_ticket_required',
+            'error' => 'Scan an individual ticket QR code',
+        ], 422);
     }
 
     public function scan(Request $request, $sale_id)
     {
-        $decoded = UrlUtils::decodeId($sale_id);
-        $id = $decoded ?? $sale_id;
-
-        $sale = Sale::with('saleTickets')->findOrFail($id);
-
-        if ($sale->user_id !== $request->user()->id) {
-            return response()->json(['error' => 'Unauthorized'], 403);
-        }
-
-        $validated = $request->validate([
-            'sale_ticket_id' => ['required', 'integer', 'exists:sale_tickets,id'],
-            'seat_number' => ['nullable', 'string', 'max:255'],
-        ]);
-
-        $saleTicketId = $validated['sale_ticket_id'];
-
-        $entry = SaleTicketEntry::create([
-            'sale_ticket_id' => $saleTicketId,
-            'secret' => Str::random(24),
-            'seat_number' => $validated['seat_number'] ?? null,
-            'scanned_at' => now(),
-        ]);
-
-        return response()->json(['data' => ['entry_id' => $entry->id, 'scanned_at' => $entry->scanned_at->toIsoString()]], 201, [], JSON_PRETTY_PRINT);
+        return response()->json([
+            'code' => 'individual_ticket_required',
+            'error' => 'Scan an individual ticket QR code',
+        ], 410);
     }
 
     public function checkout(Request $request, $sale_id)
