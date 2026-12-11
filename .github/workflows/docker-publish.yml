@@ -207,3 +207,21 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Create beta prerelease record
+        if: env.SHOULD_PUSH == 'true' && inputs.channel == 'beta'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BETA_TAG: ${{ steps.version.outputs.version }}
+          BETA_NOTES: ${{ inputs.notes }}
+        run: |
+          git fetch origin main
+          if gh release view "$BETA_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "$BETA_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$(git rev-parse origin/main)" \
+            --title "Beta Release" \
+            --prerelease \
+            --notes "${BETA_NOTES:-Beta Docker image}"

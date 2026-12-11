@@ -12,6 +12,8 @@ Verified beta build:
 - Version: `20261211-02b`
 - Image tag: `ghcr.io/dfiore1230/planify:beta`
 
+Docker-only beta builds create both the image tag and a GitHub prerelease record. The web updater reads the latest prerelease record and will not be updated by Docker tags alone.
+
 On `testevents.fior.es`, use Compose without a source/build fallback:
 
 ```bash
