@@ -17,6 +17,14 @@ docker compose ps
 docker compose logs --tail=200 app
 ```
 
+If the package is private, authenticate the Docker host first:
+
+```bash
+docker login ghcr.io
+export PLANIFY_IMAGE=ghcr.io/dfiore1230/planify:beta
+docker compose pull
+```
+
 The container entrypoint runs `php artisan migrate --force` automatically during startup. Do not replace or edit application files inside the running container.
 
 Before iOS testing, verify:
