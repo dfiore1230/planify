@@ -6,6 +6,12 @@ The test server must use the beta/pre-release Docker image; production installat
 
 The Docker image is built and published by `.github/workflows/docker-publish.yml` with `channel=beta`, `build_docker=true`, `build_zip=false`, and `push=true`.
 
+Verified beta build:
+
+- Workflow: https://github.com/dfiore1230/planify/actions/runs/48851425794
+- Version: `20261211-02b`
+- Image tag: `ghcr.io/dfiore1230/planify:beta`
+
 On `testevents.fior.es`, use Compose without a source/build fallback:
 
 ```bash
