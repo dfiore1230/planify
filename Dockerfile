@@ -7,7 +7,7 @@ COPY package.json package-lock.json ./
 COPY postcss.config.js tailwind.config.js vite.config.js ./
 COPY resources ./resources
 COPY public ./public
-RUN npm ci
+RUN npm install --no-audit --no-fund
 RUN npm run build
 
 # =========================
