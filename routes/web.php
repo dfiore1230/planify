@@ -138,6 +138,7 @@ Route::middleware(['auth', 'verified', 'active'])->group(function ()
     Route::post('/events/{hash}/guest-list', [EventController::class, 'updateGuestList'])->name('events.guest_list.update');
     Route::get('/events/{hash}/clone', [EventController::class, 'cloneConfirm'])->name('events.clone.confirm');
     Route::post('/events/{hash}/clone', [EventController::class, 'clone'])->name('events.clone');
+    Route::post('/events/{hash}/owner', [EventController::class, 'transferOwnership'])->name('events.owner.transfer');
     Route::delete('/events/{hash}', [EventController::class, 'destroyFromHome'])->name('events.destroy');
     Route::get('/{subdomain}/event-email/{hash}', [EventEmailCampaignController::class, 'index'])->name('event.email.index');
     Route::get('/{subdomain}/event-email/{hash}/compose', [EventEmailCampaignController::class, 'create'])->name('event.email.create');

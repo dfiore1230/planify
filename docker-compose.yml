@@ -1,9 +1,7 @@
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: single
+    image: ${PLANIFY_IMAGE:-ghcr.io/dfiore1230/planify:beta}
+    pull_policy: always
     env_file: .env.docker
     environment:
       INTERNAL_DB: 1

@@ -68,7 +68,7 @@ class GeminiUtils
         curl_close($ch);
 
         if ($httpCode !== 200) {
-            \Log::error("Gemini API error response: " . $response);
+            \Log::error('Gemini API request failed', ['http_status' => $httpCode]);
             
             // Try to extract the specific error message from the response
             $errorData = json_decode($response, true);
@@ -81,12 +81,12 @@ class GeminiUtils
 
         $data = json_decode($response, true);
         if (json_last_error() !== JSON_ERROR_NONE) {
-            \Log::error("Failed to parse Gemini API response: " . $response);
+            \Log::error('Failed to parse Gemini API response');
             throw new \Exception('Invalid JSON response from Gemini API');
         }
 
         if (!isset($data['candidates'][0]['content']['parts'][0]['text'])) {
-            \Log::error("Unexpected Gemini API response structure: " . json_encode($data));
+            \Log::error('Unexpected Gemini API response structure');
             throw new \Exception('Unexpected response structure from Gemini API');
         }
 
@@ -564,7 +564,7 @@ class GeminiUtils
 
         // If value is still not a string, log and set to null
         if (!is_string($value) || !$value) {
-            \Log::info("Error: translation response: " . json_encode($response) . " => " . $value);
+            \Log::info('Translation response was not a usable string');
             $value = null;
         }
 
@@ -648,7 +648,7 @@ class GeminiUtils
         curl_close($ch);
         
         if ($response === false || $httpCode !== 200) {
-            \Log::error('Failed to search YouTube: ' . json_encode($response));
+            \Log::error('Failed to search YouTube', ['http_status' => $httpCode]);
             return [];
         }
         

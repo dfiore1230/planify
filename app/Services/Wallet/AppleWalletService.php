@@ -220,7 +220,7 @@ class AppleWalletService
             return false;
         }
 
-        if ($sale->status !== 'paid') {
+        if (! $sale->canReceiveTicketDelivery()) {
             $this->logDebug('Apple Wallet is not available for this sale because it is not paid.', [
                 'sale_id' => $sale->id,
                 'sale_status' => $sale->status,

@@ -23,6 +23,7 @@ use App\Rules\NoFakeEmail;
 use App\Services\Audit\AuditLogger;
 use App\Services\Wallet\AppleWalletService;
 use App\Services\Wallet\GoogleWalletService;
+use App\Services\StripePaymentService;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 use Illuminate\Support\Facades\Hash;
@@ -491,6 +492,11 @@ class TicketController extends Controller
 
     private function stripeCheckout($subdomain, $sale, $event)
     {
+        $host = app(StripePaymentService::class)->accountForEvent($event);
+        if (! $host) {
+            abort(422, 'The host has not completed Stripe account setup.');
+        }
+
         $lineItems = [];
         foreach ($sale->saleTickets as $saleTicket) {
             $lineItems[] = [
@@ -500,7 +506,7 @@ class TicketController extends Controller
                         'name' => $saleTicket->ticket->type ? $saleTicket->ticket->type : __('messages.tickets'),
                         ...$saleTicket->ticket->description ? ['description' => $saleTicket->ticket->description] : [],
                     ],
-                    'unit_amount' => $saleTicket->ticket->price * 100,
+                    'unit_amount' => (int) round(((float) $saleTicket->ticket->price) * 100),
                 ],
                 'quantity' => $saleTicket->quantity,
             ];
@@ -521,12 +527,18 @@ class TicketController extends Controller
                 'customer_email' => $sale->email,
                 'metadata' => [
                     'customer_name' => $sale->name,
+                    'sale_id' => UrlUtils::encodeId($sale->id),
+                ],
+                'payment_intent_data' => [
+                    'metadata' => [
+                        'sale_id' => UrlUtils::encodeId($sale->id),
+                    ],
                 ],
                 'success_url' => route('checkout.success', $data) . '?session_id={CHECKOUT_SESSION_ID}',
                 'cancel_url' => route('checkout.cancel', $data),
             ],
             [
-                'stripe_account' => $event->user->stripe_account_id,
+                'stripe_account' => $host->stripe_account_id,
             ],
         );
 
@@ -628,11 +640,11 @@ class TicketController extends Controller
         ]);
 
 
-        if ($session->payment_status === 'paid') {            
+        if ($session->payment_status === 'paid' && $sale->status !== 'refunded') {
             $sale->status = 'paid';
+            $sale->payment_amount = ((int) ($session->amount_total ?? 0)) / 100;
+            $sale->transaction_reference = $session->payment_intent ?: $sale->transaction_reference;
         }
-
-        $sale->transaction_reference = $session->payment_intent;
         $sale->save();
 
         return redirect()->route('ticket.view', ['event_id' => UrlUtils::encodeId($event->id), 'secret' => $sale->secret]);
@@ -641,8 +653,10 @@ class TicketController extends Controller
     public function cancel($subdomain, $sale_id)
     {
         $sale = Sale::findOrFail(UrlUtils::decodeId($sale_id));
-        $sale->status = 'cancelled';
-        $sale->save();
+        if (! in_array($sale->status, ['paid', 'refunded', 'cancelled'], true)) {
+            $sale->status = 'cancelled';
+            $sale->save();
+        }
 
         $event = $sale->event;
         

@@ -337,6 +337,33 @@ class EventController extends Controller
         ]);
     }
 
+    public function transferOwnership(Request $request, $hash)
+    {
+        $event = Event::with(['roles.members'])->findOrFail(UrlUtils::decodeId($hash));
+        $user = $request->user();
+
+        if (! $user || ((! $user->isAdmin()) && $event->user_id !== $user->id)) {
+            return redirect()->back()->with('error', __('messages.not_authorized'));
+        }
+
+        $validated = $request->validate([
+            'owner_id' => ['required', 'string', 'max:255'],
+        ]);
+        $newOwnerId = UrlUtils::decodeId($validated['owner_id']);
+        $newOwner = User::find($newOwnerId);
+        if (! $newOwner) {
+            return redirect()->back()->with('error', __('messages.user_not_found'));
+        }
+
+        try {
+            $event->transferOwnership($newOwner);
+        } catch (\InvalidArgumentException $exception) {
+            return redirect()->back()->with('error', $exception->getMessage());
+        }
+
+        return redirect()->back()->with('message', __('messages.event_owner_changed'));
+    }
+
     public function clone(Request $request, $hash)
     {
         $eventId = UrlUtils::decodeId($hash);
@@ -347,31 +374,7 @@ class EventController extends Controller
             return redirect()->back()->with('error', __('messages.not_authorized'));
         }
 
-        $clonedEvent = DB::transaction(function () use ($event) {
-            $newEvent = $event->replicate();
-            $newEvent->created_at = now();
-            $newEvent->updated_at = now();
-            $newEvent->google_event_id = null;
-            $newEvent->save();
-
-            foreach ($event->roles as $role) {
-                $pivotAttributes = collect($role->pivot->getAttributes())
-                    ->except(['id', 'event_id', 'role_id']);
-
-                $newEvent->roles()->attach($role->id, $pivotAttributes->toArray());
-            }
-
-            foreach ($event->tickets as $ticket) {
-                $newTicket = $ticket->replicate();
-                $newTicket->event_id = $newEvent->id;
-                $newTicket->sold = null;
-                $newTicket->created_at = now();
-                $newTicket->updated_at = now();
-                $newTicket->save();
-            }
-
-            return $newEvent;
-        });
+        $clonedEvent = $event->cloneForUser($user);
 
         return redirect()->route('event.edit_admin', [
             'hash' => UrlUtils::encodeId($clonedEvent->id),

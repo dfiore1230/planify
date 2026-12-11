@@ -27,7 +27,7 @@ class ApiCheckInController extends Controller
         // Verify user has access to this event
         $event = Event::findOrFail($validated['event_id']);
         
-        if ($event->user_id !== $user->id) {
+        if (! $user->canEditEvent($event) && ! $user->isAdmin()) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
@@ -63,7 +63,7 @@ class ApiCheckInController extends Controller
         // Verify user has access to this event
         $event = Event::findOrFail($validated['event_id']);
         
-        if ($event->user_id !== $user->id) {
+        if (! $user->canEditEvent($event) && ! $user->isAdmin()) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 

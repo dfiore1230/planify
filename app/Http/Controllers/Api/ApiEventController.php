@@ -41,7 +41,8 @@ class ApiEventController extends Controller
             'data' => [
                 'venues' => $roles->where('type', 'venue')->map->toApiData()->values(),
                 'curators' => $roles->where('type', 'curator')->map->toApiData()->values(),
-                'talent' => $roles->where('type', 'talent')->map->toApiData()->values(),
+                'hosts' => $roles->where('type', 'curator')->map->toApiData()->values(),
+                'talent' => [],
             ],
             'meta' => [
                 'total_roles' => $roles->count(),
@@ -267,11 +268,61 @@ class ApiEventController extends Controller
         ], 201, [], JSON_PRETTY_PRINT);
     }
 
+    public function clone(Request $request, $event_id)
+    {
+        $event = Event::with(['roles', 'tickets', 'notificationSetting'])->findOrFail(
+            UrlUtils::decodeId($event_id)
+        );
+        $user = $request->user();
+
+        if (! $user || (! $user->canEditEvent($event) && ! $user->isAdmin())) {
+            return response()->json(['error' => 'Unauthorized'], 403);
+        }
+
+        $cloned = $event->cloneForUser($user);
+
+        return response()->json([
+            'data' => $cloned->fresh(['roles', 'creatorRole', 'tickets', 'notificationSetting'])->toApiData(),
+            'meta' => ['message' => 'Event cloned successfully'],
+        ], 201);
+    }
+
+    public function transferOwnership(Request $request, $event_id)
+    {
+        $event = Event::with(['roles.members'])->findOrFail(UrlUtils::decodeId($event_id));
+        $user = $request->user();
+
+        if (! $user || ((! $user->isAdmin()) && $event->user_id !== $user->id)) {
+            return response()->json(['error' => 'Only the event owner or an administrator can transfer ownership'], 403);
+        }
+
+        $validated = $request->validate([
+            'owner_id' => ['required', 'string', 'max:255'],
+        ]);
+        $newOwnerId = UrlUtils::decodeId($validated['owner_id']);
+        $newOwner = \App\Models\User::find($newOwnerId);
+        if (! $newOwner) {
+            return response()->json(['error' => 'New owner not found'], 404);
+        }
+
+        try {
+            $event->transferOwnership($newOwner);
+        } catch (\InvalidArgumentException $exception) {
+            return response()->json(['error' => $exception->getMessage()], 422);
+        }
+
+        return response()->json([
+            'data' => $event->fresh()->toApiData(),
+            'meta' => ['message' => 'Event ownership transferred'],
+        ]);
+    }
+
     public function update(Request $request, $event_id)
     {
         $event = Event::with(['roles', 'creatorRole'])->findOrFail(UrlUtils::decodeId($event_id));
 
-        if ($event->user_id !== auth()->id()) {
+        $user = auth()->user();
+        if (! $user || (! $user->canEditEvent($event) && ! $user->isAdmin())) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
@@ -285,6 +336,7 @@ class ApiEventController extends Controller
             'event_url' => 'sometimes|nullable|url',
             'members' => 'sometimes|array',
             'curators' => 'sometimes|array',
+            'hosts' => 'sometimes|array',
             'schedule' => 'nullable|string|max:255',
             'category' => 'nullable|string|max:255',
             'category_id' => 'nullable|integer',
@@ -294,6 +346,9 @@ class ApiEventController extends Controller
             'notification_settings.templates' => 'sometimes|array',
             'notification_settings.channels' => 'sometimes|array',
         ]);
+        if ($request->has('hosts') && ! $request->has('curators')) {
+            $request->merge(['curators' => $request->hosts]);
+        }
         
         // Validate that at least one location type is present (venue or online)
         $hasVenue = $request->filled('venue_id') || $request->filled('venue_address1') || $event->venue_id;
@@ -472,7 +527,8 @@ class ApiEventController extends Controller
     {
         $event = Event::findOrFail(UrlUtils::decodeId($event_id));
 
-        if ($event->user_id !== auth()->id()) {
+        $user = $request->user();
+        if (! $user || (! $user->canEditEvent($event) && ! $user->isAdmin())) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
@@ -489,7 +545,8 @@ class ApiEventController extends Controller
     {
         $event = Event::findOrFail(UrlUtils::decodeId($event_id));
 
-        if ($event->user_id !== auth()->id()) {
+        $user = $request->user();
+        if (! $user || (! $user->canEditEvent($event) && ! $user->isAdmin())) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 

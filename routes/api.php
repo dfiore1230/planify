@@ -24,7 +24,9 @@ Route::middleware([ApiAuthentication::class])->group(function () {
     Route::get('/events', [ApiEventController::class, 'index'])->middleware('ability:resources.view');
     Route::get('/events/resources', [ApiEventController::class, 'resources'])->middleware('ability:resources.view');
     Route::post('/events/{subdomain}', [ApiEventController::class, 'store'])->middleware('ability:resources.manage');
+    Route::post('/events/{event_id}/clone', [ApiEventController::class, 'clone'])->middleware('ability:resources.manage');
     Route::patch('/events/{event_id}', [ApiEventController::class, 'update'])->middleware('ability:resources.manage');
+    Route::post('/events/{event_id}/owner', [ApiEventController::class, 'transferOwnership'])->middleware('ability:resources.manage');
     Route::delete('/events/{event_id}', [ApiEventController::class, 'destroy'])->middleware('ability:resources.manage');
     Route::post('/events/flyer/{event_id}', [ApiEventController::class, 'flyer'])->middleware('ability:resources.view');
     Route::get('/events/{event_id}/notifications', [ApiEventNotificationController::class, 'show'])->middleware('ability:resources.manage');

@@ -47,6 +47,8 @@ class User extends Authenticatable implements MustVerifyEmail, CanResetPasswordC
         'stripe_account_id',
         'stripe_company_name',
         'stripe_completed_at',
+        'stripe_charges_enabled',
+        'stripe_payouts_enabled',
         'invoiceninja_api_key',
         'invoiceninja_api_url',
         'invoiceninja_company_name',

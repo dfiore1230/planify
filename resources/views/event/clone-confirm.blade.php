@@ -90,6 +90,12 @@
                     <div class="mt-4 rounded-md border-l-4 border-yellow-400 bg-yellow-50 p-4 text-sm text-yellow-700 dark:border-yellow-500 dark:bg-yellow-500/10 dark:text-yellow-200">
                         {{ __('messages.clone_event_warning') }}
                     </div>
+                    <div class="mt-3 grid gap-2 text-sm text-gray-600 dark:text-gray-300 md:grid-cols-2">
+                        <p><span class="font-medium">{{ __('messages.owner') }}:</span> {{ auth()->user()->name }}</p>
+                        <p><span class="font-medium">{{ __('messages.status') }}:</span> Draft/unpublished</p>
+                        <p><span class="font-medium">{{ __('messages.date') }}:</span> Original date and schedule retained</p>
+                        <p>Ticket sales, attendee, check-in, password, and external sync state reset</p>
+                    </div>
 
                     <div class="mt-4 flex flex-wrap gap-3 text-sm text-gray-600 dark:text-gray-300">
                         @if ($event->venue)

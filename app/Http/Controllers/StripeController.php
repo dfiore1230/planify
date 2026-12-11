@@ -7,6 +7,7 @@ use Stripe\Stripe;
 use Stripe\Account;
 use Stripe\AccountLink;
 use App\Models\Sale;
+use App\Utils\UrlUtils;
 
 class StripeController extends Controller
 {
@@ -62,6 +63,8 @@ class StripeController extends Controller
             if ($account->charges_enabled) {
                 $user->stripe_company_name = $account->business_profile->name;
                 $user->stripe_completed_at = now();
+                $user->stripe_charges_enabled = (bool) $account->charges_enabled;
+                $user->stripe_payouts_enabled = (bool) ($account->payouts_enabled ?? false);
                 $user->save();
 
                 return redirect()->route($route)->with('success', __('messages.stripe_connected'));
@@ -88,14 +91,70 @@ class StripeController extends Controller
         }
 
         switch ($event->type) {
+            case 'account.updated':
+                $account = $event->data->object;
+                $user = $account->id
+                    ? \App\Models\User::where('stripe_account_id', $account->id)->first()
+                    : null;
+                if ($user) {
+                    $user->stripe_charges_enabled = (bool) ($account->charges_enabled ?? false);
+                    $user->stripe_payouts_enabled = (bool) ($account->payouts_enabled ?? false);
+                    $user->stripe_completed_at = $account->charges_enabled ? ($user->stripe_completed_at ?: now()) : null;
+                    $user->saveQuietly();
+                }
+                break;
+
+            case 'checkout.session.completed':
+                $session = $event->data->object;
+                $saleId = $session->metadata->sale_id ?? null;
+                $sale = $saleId ? Sale::find(UrlUtils::decodeId($saleId)) : null;
+                if ($sale && $session->payment_status === 'paid') {
+                    $sale->status = 'paid';
+                    $sale->transaction_reference = $session->payment_intent ?: $sale->transaction_reference;
+                    $sale->payment_amount = ((int) ($session->amount_total ?? 0)) / 100;
+                    $sale->save();
+                }
+                break;
+
             case 'payment_intent.succeeded':
                 $paymentIntent = $event->data->object;
                 $sale = Sale::where('payment_method', 'stripe')
-                    ->where('transaction_reference', $paymentIntent->id)
-                    ->firstOrFail();
-                $sale->payment_amount = $paymentIntent->amount / 100;
-                $sale->status = 'paid';
-                $sale->save();
+                    ->where(function ($query) use ($paymentIntent) {
+                        $query->where('transaction_reference', $paymentIntent->id)
+                            ->orWhere(function ($query) use ($paymentIntent) {
+                                $saleId = $paymentIntent->metadata->sale_id ?? null;
+                                if ($saleId) {
+                                    $query->where('id', UrlUtils::decodeId($saleId));
+                                } else {
+                                    $query->whereRaw('1 = 0');
+                                }
+                            });
+                    })
+                    ->first();
+                if ($sale) {
+                    $sale->payment_amount = ((int) ($paymentIntent->amount_received ?? $paymentIntent->amount ?? 0)) / 100;
+                    $sale->status = 'paid';
+                    $sale->transaction_reference = $paymentIntent->id;
+                    $sale->save();
+                }
+                break;
+
+            case 'payment_intent.payment_failed':
+                $paymentIntent = $event->data->object;
+                $sale = $this->findSaleForStripeObject($paymentIntent);
+                if ($sale && in_array($sale->status, ['pending', 'unpaid'], true)) {
+                    $sale->status = 'unpaid';
+                    $sale->save();
+                }
+                break;
+
+            case 'charge.refunded':
+                $charge = $event->data->object;
+                $sale = $this->findSaleForStripeObject($charge);
+                if ($sale) {
+                    $sale->status = 'refunded';
+                    $sale->save();
+                }
                 break;
             /*
             case 'payment_method.attached':
@@ -108,6 +167,24 @@ class StripeController extends Controller
         }
 
         return response()->json(['status' => 'success']);
+    }
+
+    private function findSaleForStripeObject($object): ?Sale
+    {
+        $saleId = $object->metadata->sale_id ?? null;
+        if ($saleId) {
+            $sale = Sale::find(UrlUtils::decodeId($saleId));
+            if ($sale) {
+                return $sale;
+            }
+        }
+
+        $paymentIntentId = $object->payment_intent ?? null;
+        if ($paymentIntentId) {
+            return Sale::where('transaction_reference', $paymentIntentId)->first();
+        }
+
+        return null;
     }
 
 }

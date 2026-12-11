@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Notification;
 use App\Notifications\TicketSaleNotification;
 use App\Utils\NotificationUtils;
 use Carbon\Carbon;
+use App\Services\StripePaymentService;
 
 class ApiTicketController extends Controller
 {
@@ -364,11 +365,16 @@ class ApiTicketController extends Controller
 
         $sale = Sale::with(['saleTickets.ticket', 'event.user'])->findOrFail($id);
 
-        if ($sale->user_id !== $request->user()->id) {
+        $event = $sale->event;
+        $user = $request->user();
+        if (! $user || (! $user->canEditEvent($event) && ! $user->isAdmin())) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
-        $event = $sale->event;
+        $host = app(StripePaymentService::class)->accountForEvent($event);
+        if (! $host) {
+            return response()->json(['error' => 'The host has not completed Stripe account setup'], 422);
+        }
 
         $lineItems = [];
         foreach ($sale->saleTickets as $saleTicket) {
@@ -378,7 +384,7 @@ class ApiTicketController extends Controller
                     'product_data' => [
                         'name' => $saleTicket->ticket->type ?: 'Tickets',
                     ],
-                    'unit_amount' => $saleTicket->ticket->price * 100,
+                    'unit_amount' => (int) round(((float) $saleTicket->ticket->price) * 100),
                 ],
                 'quantity' => $saleTicket->quantity,
             ];
@@ -398,15 +404,18 @@ class ApiTicketController extends Controller
             'customer_email' => $sale->email,
             'metadata' => [
                 'customer_name' => $sale->name,
+                'sale_id' => UrlUtils::encodeId($sale->id),
+            ],
+            'payment_intent_data' => [
+                'metadata' => [
+                    'sale_id' => UrlUtils::encodeId($sale->id),
+                ],
             ],
             'success_url' => route('checkout.success', $data) . '?session_id={CHECKOUT_SESSION_ID}',
             'cancel_url' => route('checkout.cancel', $data),
         ];
 
-        $accountOptions = [];
-        if ($event && $event->user && $event->user->stripe_account_id) {
-            $accountOptions['stripe_account'] = $event->user->stripe_account_id;
-        }
+        $accountOptions = ['stripe_account' => $host->stripe_account_id];
 
         $session = $stripe->checkout->sessions->create($options, $accountOptions);
 

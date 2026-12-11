@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use App\Models\User;
 
 class Event extends Model
 {
@@ -309,6 +310,16 @@ class Event extends Model
         return null;
     }
 
+    public function host()
+    {
+        return $this->curator();
+    }
+
+    public function hostBySubdomain($subdomain)
+    {
+        return $this->curatorBySubdomain($subdomain);
+    }
+
     public function roles()
     {
         return $this->belongsToMany(Role::class)
@@ -326,6 +337,77 @@ class Event extends Model
         return $this->roles->first(function($role) use ($subdomain) {
             return $role->subdomain == $subdomain && $role->isCurator();
         });
+    }
+
+    public function cloneForUser(User $owner): Event
+    {
+        return DB::transaction(function () use ($owner) {
+            $this->loadMissing(['roles', 'tickets', 'notificationSetting']);
+
+            $cloned = $this->replicate();
+            $cloned->user_id = $owner->id;
+            $cloned->slug = null;
+            $cloned->published_at = null;
+            $cloned->is_accepted = null;
+            $cloned->google_event_id = null;
+            $cloned->registration_url = null;
+            $cloned->event_password_hash = null;
+            $cloned->created_at = now();
+            $cloned->updated_at = now();
+            if ($cloned->getConnection()->getSchemaBuilder()->hasColumn($cloned->getTable(), 'event_password')) {
+                $cloned->event_password = null;
+            }
+            $cloned->save();
+
+            foreach ($this->roles as $role) {
+                $pivotAttributes = collect($role->pivot->getAttributes())
+                    ->except(['id', 'event_id', 'role_id'])
+                    ->toArray();
+
+                $cloned->roles()->attach($role->id, $pivotAttributes);
+            }
+
+            foreach ($this->tickets as $ticket) {
+                $clonedTicket = $ticket->replicate();
+                $clonedTicket->event_id = $cloned->id;
+                $clonedTicket->sold = null;
+                $clonedTicket->is_deleted = false;
+                $clonedTicket->created_at = now();
+                $clonedTicket->updated_at = now();
+                $clonedTicket->save();
+            }
+
+            if ($this->notificationSetting) {
+                $clonedSetting = $this->notificationSetting->replicate();
+                $clonedSetting->event_id = $cloned->id;
+                $clonedSetting->save();
+            }
+
+            return $cloned;
+        });
+    }
+
+    public function transferOwnership(User $newOwner): void
+    {
+        $this->loadMissing('roles.members');
+
+        $isCollaborator = $this->roles->contains(function ($role) use ($newOwner) {
+            return $role->members->contains(function ($member) use ($newOwner) {
+                return $member->id === $newOwner->id
+                    && in_array($member->pivot->level, ['owner', 'admin'], true);
+            });
+        });
+
+        if (! $isCollaborator) {
+            throw new \InvalidArgumentException('The new owner must be an owner or administrator collaborator for this event.');
+        }
+
+        if ($this->user_id === $newOwner->id) {
+            return;
+        }
+
+        $this->user_id = $newOwner->id;
+        $this->save();
     }
 
     public function sales()
@@ -961,6 +1043,17 @@ class Event extends Model
         ];
 
         $data['has_password'] = $this->hasPassword();
+        $viewer = auth()->user();
+        $canEdit = $viewer ? ($viewer->canEditEvent($this) || $viewer->isAdmin()) : false;
+        $canTransfer = $viewer ? (($this->user_id === $viewer->id) || $viewer->isAdmin()) : false;
+        $data['owner_id'] = UrlUtils::encodeId($this->user_id);
+        $data['permissions'] = [
+            'can_edit' => $canEdit,
+            'can_clone' => $canEdit,
+            'can_delete' => $canEdit,
+            'can_transfer_owner' => $canTransfer,
+            'can_scan' => $canEdit,
+        ];
 
         $data['members'] = $this->members()->mapWithKeys(function ($member) {
             return [UrlUtils::encodeId($member->id) => [
@@ -994,8 +1087,10 @@ class Event extends Model
             ];
         })->values()->all();
 
-        $curator = $this->curator();
-        $data['curator_role'] = $curator ? $curator->toApiData() : null;
+        $host = $this->host();
+        $data['host_role'] = $host ? $host->toApiData() : null;
+        $data['hosted_by'] = $host ? $host->toApiData() : null;
+        $data['curator_role'] = $host ? $host->toApiData() : null;
 
         return (object) $data;
     }

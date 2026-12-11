@@ -51,7 +51,7 @@ class GoogleWalletService
 
     public function isAvailableForSale(Sale $sale): bool
     {
-        return $this->isConfigured() && $sale->status === 'paid';
+        return $this->isConfigured() && $sale->canReceiveTicketDelivery();
     }
 
     public function createSaveLink(Sale $sale, SaleTicketEntry $entry): string

@@ -147,6 +147,13 @@ class Sale extends Model
         return $this->hasMany(SaleTicket::class);
     }
 
+    public function canReceiveTicketDelivery(): bool
+    {
+        return $this->status === 'paid'
+            && ! $this->is_deleted
+            && $this->saleTickets()->exists();
+    }
+
     public function hasBeenScanned(): bool
     {
         $this->loadMissing('saleTickets');

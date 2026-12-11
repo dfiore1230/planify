@@ -19,7 +19,6 @@ class LogSignedUrlDiagnostics
 
         Log::warning('Signed URL diagnostic', [
             'path' => $request->path(),
-            'full_url' => $request->fullUrl(),
             'host' => $request->getHost(),
             'scheme' => $request->getScheme(),
             'relative_valid' => $relativeValid,

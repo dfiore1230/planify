@@ -15,7 +15,8 @@ class ApiEventNotificationController extends Controller
     {
         $event = Event::with('notificationSetting')->findOrFail(UrlUtils::decodeId($event_id));
 
-        if ($event->user_id !== auth()->id()) {
+        $user = $request->user();
+        if (! $user || (! $user->canEditEvent($event) && ! $user->isAdmin())) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
@@ -33,7 +34,8 @@ class ApiEventNotificationController extends Controller
     {
         $event = Event::with('notificationSetting')->findOrFail(UrlUtils::decodeId($event_id));
 
-        if ($event->user_id !== auth()->id()) {
+        $user = $request->user();
+        if (! $user || (! $user->canEditEvent($event) && ! $user->isAdmin())) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
