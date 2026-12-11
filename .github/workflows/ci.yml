@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   tests:
@@ -66,7 +67,7 @@ jobs:
           php artisan migrate --force
           php artisan db:seed --force || true
 
-      - name: Run PHP tests
+      - name: Run PHP tests (SQLite)
         run: |
           mkdir -p storage/test-results
           php artisan test --testsuite="Feature" --log-junit=storage/test-results/phpunit.xml
@@ -164,4 +165,43 @@ jobs:
         with:
           name: dusk-screenshots-${{ github.job }}-${{ strategy.job-index }}-always-${{ github.run_id }}
           path: tests/legacy/Browser/screenshots
+
+  # RefreshDatabase clears this disposable schema; never point this job at a shared database.
+  mysql-admission:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: password
+          MYSQL_DATABASE: planify_test_0123456789abcdef
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+    env:
+      APP_ENV: testing
+      APP_DEBUG: 'false'
+      APP_HOSTED: 'true'
+      PLANIFY_TEST_MYSQL: '1'
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: planify_test_0123456789abcdef
+      DB_USERNAME: root
+      DB_PASSWORD: password
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, bcmath, xml, intl, pdo_mysql, pcntl, posix
+      - name: Install Composer dependencies
+        run: composer install --no-progress --prefer-dist --no-interaction
+      - name: Generate application key
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+      - name: Run MySQL admission and concurrency tests
+        run: php artisan test tests/Feature/ScanTicketApiTest.php tests/Integration/MySqlTicketScanConcurrencyTest.php
 
