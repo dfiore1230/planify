@@ -14,6 +14,8 @@ Verified beta build:
 
 Docker-only beta builds create both the image tag and a GitHub prerelease record. The web updater reads the latest prerelease record and will not be updated by Docker tags alone.
 
+The beta prerelease `20261211-02b` includes `planify.zip`. The web updater can now fetch and validate that archive instead of reporting "Archive file not found."
+
 On `testevents.fior.es`, use Compose without a source/build fallback:
 
 ```bash
