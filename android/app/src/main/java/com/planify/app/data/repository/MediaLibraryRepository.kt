@@ -9,6 +9,8 @@ import com.planify.app.data.storage.ApiKeyStore
 import com.planify.app.util.DebugLogger
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 class MediaLibraryRepository(
     private val httpClient: HttpClient,

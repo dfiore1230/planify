@@ -135,6 +135,10 @@ jobs:
             git push
           fi
 
+      - name: Record release revision
+        id: release_revision
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Install Composer dependencies (zip build)
         if: inputs.build_zip == true
         run: composer install --prefer-dist --no-ansi --no-interaction --no-scripts --no-progress --no-dev --optimize-autoloader
@@ -166,19 +170,6 @@ jobs:
           name: planify-zip
           path: planify.zip
 
-      - name: Create Release
-        if: inputs.build_zip == true
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          draft: false
-          prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
-          make_latest: true
-          name: "${{ steps.version.outputs.channel == 'beta' && 'Beta Release' || 'Latest Release' }}"
-          tag_name: "${{ steps.version.outputs.version }}"
-          files: |
-            planify.zip
-
       - name: Build image (no push)
         if: inputs.build_docker == true && env.SHOULD_PUSH != 'true'
         uses: docker/build-push-action@v5
@@ -208,20 +199,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Create beta prerelease record
-        if: env.SHOULD_PUSH == 'true' && inputs.channel == 'beta'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BETA_TAG: ${{ steps.version.outputs.version }}
-          BETA_NOTES: ${{ inputs.notes }}
-        run: |
-          git fetch origin main
-          if gh release view "$BETA_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            exit 0
-          fi
-          gh release create "$BETA_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$(git rev-parse origin/main)" \
-            --title "Beta Release" \
-            --prerelease \
-            --notes "${BETA_NOTES:-Beta Docker image}"
+      - name: Create Release
+        if: inputs.build_zip == true
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          draft: false
+          prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
+          make_latest: ${{ inputs.channel == 'production' }}
+          name: "${{ steps.version.outputs.channel == 'beta' && 'Beta Release' || 'Latest Release' }}"
+          tag_name: "${{ steps.version.outputs.version }}"
+          target_commitish: "${{ steps.release_revision.outputs.sha }}"
+          body: ${{ inputs.notes }}
+          files: |
+            planify.zip

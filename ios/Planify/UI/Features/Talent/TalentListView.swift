@@ -60,7 +60,7 @@ struct TalentListView: View {
             .task {
                 await loadTalent()
             }
-            .onChange(of: instanceStore.activeInstance?.id) { _, _ in
+            .onChange(of: instanceStore.activeInstance?.id) { _ in
                 talents = []
                 errorMessage = nil
                 Task { await loadTalent() }

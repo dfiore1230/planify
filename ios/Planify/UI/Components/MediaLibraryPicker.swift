@@ -189,6 +189,5 @@ struct MediaItemThumbnail: View {
     )
     
     MediaLibraryPicker(instance: instance) { item in
-        print("Selected: \(item.originalFilename)")
     }
 }

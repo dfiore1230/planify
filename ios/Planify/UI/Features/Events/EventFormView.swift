@@ -116,10 +116,7 @@ struct EventFormView: View {
             if let evt = event, let tzId = evt.timezone, let tz = TimeZone(identifier: tzId) {
                 return tz
             }
-            // Fallback to a stable instance default to avoid shifts when device is in UTC
-            if let tz = TimeZone(identifier: "America/New_York") { // TODO: Replace with your instance default if different
-                return tz
-            }
+            // Fallback to the device zone; event timezone overrides remain authoritative.
             return .current
         }()
         self.editingTimeZone = initialTZ
@@ -158,7 +155,7 @@ struct EventFormView: View {
         let hasVenue = event?.venueId != nil && !(event!.venueId!.isEmpty)
         // Debug logging
         if let evt = event {
-            DebugLogger.log("EventFormView init: venueId='\(evt.venueId ?? "nil")' hasVenue=\(hasVenue) onlineURL=\(evt.onlineURL?.absoluteString ?? "nil") hasOnlineURL=\(hasOnlineURL)")
+            DebugLogger.log("EventFormView init: venueId='\(evt.venueId ?? "nil")' hasVenue=\(hasVenue) hasOnlineURL=\(hasOnlineURL)")
         }
         // For new events, default to in-person only; for existing, set based on data
         _isOnline = State(initialValue: hasOnlineURL)
@@ -250,7 +247,7 @@ struct EventFormView: View {
                     Text("Category: \(selectedCategory)")
                 }
                 DatePicker("Start", selection: $startAtLocal, displayedComponents: [.date, .hourAndMinute])
-                    .onChange(of: startAtLocal) { _, newValue in
+                    .onChange(of: startAtLocal) { newValue in
                         let rounded = roundedToMinute(newValue, in: editingTimeZone)
                         if rounded != startAtLocal { startAtLocal = rounded }
                         if originalEvent == nil {
@@ -275,7 +272,7 @@ struct EventFormView: View {
                     .foregroundColor(.secondary)
                 TextField("Duration (hours)", text: $durationHours)
                     .keyboardType(.decimalPad)
-                    .onChange(of: durationHours) { _, newValue in
+                    .onChange(of: durationHours) { newValue in
                         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
                         if trimmed != initialDurationHours {
                             durationWasModified = true
@@ -287,7 +284,7 @@ struct EventFormView: View {
 
             Section(header: Text("Type")) {
                 Toggle("In-person", isOn: $isInPerson)
-                    .onChange(of: isInPerson) { _, newValue in
+                    .onChange(of: isInPerson) { newValue in
                         if newValue {
                             // Auto-select first venue when enabling in-person mode
                             if venueId == nil || venueId!.isEmpty, let firstVenue = availableVenues.first {
@@ -300,7 +297,7 @@ struct EventFormView: View {
                         }
                     }
                 Toggle("Online", isOn: $isOnline)
-                    .onChange(of: isOnline) { _, newValue in
+                    .onChange(of: isOnline) { newValue in
                         if !newValue {
                             // Clear the URL when online is disabled
                             onlineURL = ""
@@ -340,7 +337,7 @@ struct EventFormView: View {
                                 Text(venue.name).tag(venue.id as String?)
                             }
                         }
-                        .onChange(of: venueId) { _, _ in
+                        .onChange(of: venueId) { _ in
                             venueTimeZoneIdentifier = nil
                         }
                         if requiresVenueSelection {
@@ -383,25 +380,7 @@ struct EventFormView: View {
                 }
             }
 
-            Section(header: Text("Participants")) {
-                if !availableTalent.isEmpty {
-                    ForEach(availableTalent) { talent in
-                        Toggle(isOn: Binding(
-                            get: { talentSelections.contains(talent.id) },
-                            set: { isOn in
-                                if isOn { talentSelections.insert(talent.id) } else { talentSelections.remove(talent.id) }
-                                participantsModified = true
-                            }
-                        )) { Text(talent.name) }
-                    }
-                } else {
-                    Text("No known participants.")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
-            }
-            
-            Section(header: Text("Curators")) {
+            Section(header: Text("Hosts")) {
                 if !availableCurators.isEmpty {
                     ForEach(availableCurators) { curator in
                         Toggle(isOn: Binding(
@@ -413,7 +392,7 @@ struct EventFormView: View {
                         )) { Text(curator.name) }
                     }
                 } else {
-                    Text("No curators available.")
+                    Text("No hosts available.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
@@ -434,7 +413,7 @@ struct EventFormView: View {
                         }
                         .buttonStyle(.bordered)
                         .disabled(isUploadingFlyer || originalEvent == nil)
-                        .onChange(of: flyerImageSelection) { _, newItem in
+                        .onChange(of: flyerImageSelection) { newItem in
                             if originalEvent != nil {
                                 Task { await uploadFlyerImage(newItem) }
                             }
@@ -595,7 +574,7 @@ struct EventFormView: View {
                 .disabled(saveDisabled)
             }
         }
-        .onChange(of: flierSelection) { _, newItems in
+        .onChange(of: flierSelection) { newItems in
             Task { await importFliers(from: newItems) }
         }
         .sheet(isPresented: $showMediaLibraryPicker) {
@@ -777,7 +756,7 @@ struct EventFormView: View {
                     )
 
                     let finalVenueId = isInPerson ? venueId : nil
-                    DebugLogger.log("EventFormView create: isInPerson=\(isInPerson) isOnline=\(isOnline) venueId='\(finalVenueId ?? "nil")' onlineURL=\(onlineLink?.absoluteString ?? "nil")")
+                    DebugLogger.log("EventFormView create: isInPerson=\(isInPerson) isOnline=\(isOnline) venueId='\(finalVenueId ?? "nil")' hasOnlineURL=\(onlineLink != nil)")
                     
                     let payload = Event(
                         id: UUID().uuidString,
@@ -866,7 +845,7 @@ struct EventFormView: View {
                     )
 
                     let finalVenueId = isInPerson ? venueId : nil
-                    DebugLogger.log("EventFormView update: isInPerson=\(isInPerson) isOnline=\(isOnline) venueId='\(finalVenueId ?? "nil")' onlineURL=\(parsedOnlineURL()?.absoluteString ?? "nil")")
+                    DebugLogger.log("EventFormView update: isInPerson=\(isInPerson) isOnline=\(isOnline) venueId='\(finalVenueId ?? "nil")' hasOnlineURL=\(parsedOnlineURL() != nil)")
                     
                     let updatedEvent = Event(
                         id: originalEvent!.id,
@@ -1163,14 +1142,14 @@ extension EventFormView {
             )
             
             // Update the flyer URL and notify parent
-            DebugLogger.log("EventFormView.uploadFlyerImage: Upload succeeded, flyerImageUrl=\(updatedEvent.flyerImageUrl ?? "nil")")
+            DebugLogger.log("EventFormView.uploadFlyerImage: Upload succeeded")
             await MainActor.run {
                 flyerImageUrl = updatedEvent.flyerImageUrl ?? ""
                 flyerImageSelection = nil // Reset to allow selecting same image again
             }
             onSave?(updatedEvent)
         } catch {
-            DebugLogger.error("EventFormView.uploadFlyerImage: Upload failed: \(error.localizedDescription)")
+            DebugLogger.error("EventFormView.uploadFlyerImage: Upload failed errorType=\(type(of: error))")
             errorMessage = "Failed to upload flyer: \(error.localizedDescription)"
         }
     }
@@ -1200,11 +1179,11 @@ extension EventFormView {
                 options: .init(clearFlyerImage: true)
             )
             
-            DebugLogger.log("EventFormView.removeFlyerImage: Successfully removed flyer, flyerImageUrl=\(updatedEvent.flyerImageUrl ?? "nil")")
+            DebugLogger.log("EventFormView.removeFlyerImage: Successfully removed flyer")
             flyerImageUrl = updatedEvent.flyerImageUrl ?? ""
             onSave?(updatedEvent)
         } catch {
-            DebugLogger.error("EventFormView.removeFlyerImage: Failed to remove flyer: \(error.localizedDescription)")
+            DebugLogger.error("EventFormView.removeFlyerImage: Failed to remove flyer errorType=\(type(of: error))")
             // Restore the previous URL since removal failed
             flyerImageUrl = previousUrl
             errorMessage = "Failed to remove flyer: \(error.localizedDescription)"
@@ -1214,7 +1193,7 @@ extension EventFormView {
     private func selectMediaLibraryImage(_ mediaItem: MediaItem) {
         // When selecting from media library, just set the URL directly
         // The image is already on the server
-        DebugLogger.log("EventFormView.selectMediaLibraryImage: Selected \(mediaItem.originalFilename) with URL \(mediaItem.url)")
+        DebugLogger.log("EventFormView.selectMediaLibraryImage: Selected image")
         
         // Update the event with the new flyer URL
         guard var event = originalEvent else {
@@ -1222,7 +1201,7 @@ extension EventFormView {
             return
         }
         event.flyerImageUrl = mediaItem.url
-        DebugLogger.log("EventFormView.selectMediaLibraryImage: Set event.flyerImageUrl to \(mediaItem.url), about to call updateEvent")
+        DebugLogger.log("EventFormView.selectMediaLibraryImage: Updating event flyer")
         
         Task {
             do {
@@ -1230,10 +1209,10 @@ extension EventFormView {
                 await MainActor.run {
                     flyerImageUrl = updatedEvent.flyerImageUrl ?? ""
                     onSave?(updatedEvent)
-                    DebugLogger.log("EventFormView.selectMediaLibraryImage: Successfully updated event with flyer URL: \(updatedEvent.flyerImageUrl ?? "nil")")
+                    DebugLogger.log("EventFormView.selectMediaLibraryImage: Successfully updated event flyer")
                 }
             } catch {
-                DebugLogger.error("EventFormView.selectMediaLibraryImage: Failed to update: \(error.localizedDescription)")
+                DebugLogger.error("EventFormView.selectMediaLibraryImage: Failed to update errorType=\(type(of: error))")
                 await MainActor.run {
                     errorMessage = "Failed to set flyer from library: \(error.localizedDescription)"
                 }

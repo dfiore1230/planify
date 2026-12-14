@@ -15,6 +15,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -153,6 +155,22 @@ class EventRepository(
             method = HttpMethod.PATCH,
             query = null,
             body = payload.toString(),
+            instance = instance,
+            additionalHeaders = null
+        )
+        val eventJson = extractEventJson(response)
+        val parsed = EventParser.parseEvent(eventJson)
+        val enriched = enrichVenueName(parsed, instance)
+        upsert(enriched, instance)
+        return enriched
+    }
+
+    suspend fun cloneEvent(id: String, instance: InstanceProfile): Event {
+        val response = httpClient.request<JsonObject>(
+            path = "/api/events/$id/clone",
+            method = HttpMethod.POST,
+            query = null,
+            body = null,
             instance = instance,
             additionalHeaders = null
         )

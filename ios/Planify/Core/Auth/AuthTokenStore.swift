@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Security
 
 // DebugLogger mirrors output to the Xcode console even when stdout/stderr
 // are not presented as a TTY (e.g., when running under the debugger).
@@ -18,6 +19,8 @@ final class AuthTokenStore: ObservableObject {
     }
 
     private static let storageKey = "authSessions_v1"
+    private static let keychainService = (Bundle.main.bundleIdentifier ?? "com.planify.app") + ".authSessions"
+    private static let keychainAccount = "sessions"
 
     private init() {
         self.sessions = AuthTokenStore.loadPersisted()
@@ -63,21 +66,89 @@ final class AuthTokenStore: ObservableObject {
     private func persist() {
         do {
             let data = try JSONEncoder().encode(sessions)
-            UserDefaults.standard.set(data, forKey: Self.storageKey)
+            let query = Self.baseKeychainQuery
+            let attributes: [String: Any] = [
+                kSecValueData as String: data,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            ]
+            let status: OSStatus
+            if Self.keychainItemExists(query: query) {
+                status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+            } else {
+                var addQuery = query
+                addQuery[kSecValueData as String] = data
+                addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+                status = SecItemAdd(addQuery as CFDictionary, nil)
+            }
+            if status == errSecSuccess {
+                UserDefaults.standard.removeObject(forKey: Self.storageKey)
+            } else {
+                DebugLogger.error("AuthTokenStore: keychain save error: \(status)")
+            }
         } catch {
-            DebugLogger.error("AuthTokenStore: failed to persist auth sessions: \(error)")
+            DebugLogger.error("AuthTokenStore: failed to encode auth sessions: \(error)")
         }
     }
 
     private static func loadPersisted() -> [UUID: AuthSession] {
-        guard let data = UserDefaults.standard.data(forKey: Self.storageKey) else {
-            return [:]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(readKeychainQuery as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data {
+            return decode(data)
         }
 
+        if status != errSecItemNotFound {
+            DebugLogger.error("AuthTokenStore: keychain load error: \(status)")
+        }
+
+        guard let legacyData = UserDefaults.standard.data(forKey: storageKey) else {
+            return [:]
+        }
+        let legacySessions = decode(legacyData)
+        guard !legacySessions.isEmpty else { return [:] }
+
+        do {
+            let data = try JSONEncoder().encode(legacySessions)
+            var addQuery = baseKeychainQuery
+            addQuery[kSecValueData as String] = data
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let migrationStatus = SecItemAdd(addQuery as CFDictionary, nil)
+            if migrationStatus == errSecSuccess {
+                UserDefaults.standard.removeObject(forKey: storageKey)
+            } else {
+                DebugLogger.error("AuthTokenStore: keychain migration error: \(migrationStatus)")
+            }
+        } catch {
+            DebugLogger.error("AuthTokenStore: failed to encode legacy auth sessions: \(error)")
+        }
+        return legacySessions
+    }
+
+    private static var baseKeychainQuery: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+    }
+
+    private static var readKeychainQuery: [String: Any] {
+        var query = baseKeychainQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        return query
+    }
+
+    private static func keychainItemExists(query: [String: Any]) -> Bool {
+        var item: CFTypeRef?
+        return SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess
+    }
+
+    private static func decode(_ data: Data) -> [UUID: AuthSession] {
         do {
             return try JSONDecoder().decode([UUID: AuthSession].self, from: data)
         } catch {
-            DebugLogger.error("AuthTokenStore: failed to load persisted auth sessions: \(error)")
+            DebugLogger.error("AuthTokenStore: failed to decode auth sessions: \(error)")
             return [:]
         }
     }

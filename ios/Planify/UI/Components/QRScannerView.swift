@@ -49,7 +49,7 @@ struct QRScannerView: View {
             .onDisappear {
                 scanner.stop()
             }
-            .onChange(of: scanner.scannedCode) { _, newCode in
+            .onChange(of: scanner.scannedCode) { newCode in
                 if let code = newCode {
                     onScan(code)
                     scanner.scannedCode = nil

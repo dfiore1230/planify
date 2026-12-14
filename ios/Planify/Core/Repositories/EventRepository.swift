@@ -23,6 +23,7 @@ protocol EventRepository {
     func listEventResources(for instance: InstanceProfile) async throws -> EventResources
     func createEvent(_ event: Event, instance: InstanceProfile, timeZoneOverride: TimeZone?, options: RemoteEventRepository.ExtendedEventOptions?) async throws -> Event
     func updateEvent(_ event: Event, instance: InstanceProfile, timeZoneOverride: TimeZone?, options: RemoteEventRepository.ExtendedEventOptions?) async throws -> Event
+    func cloneEvent(id: String, instance: InstanceProfile) async throws -> Event
     func deleteEvent(id: String, instance: InstanceProfile) async throws
     func patchEvent<T: Encodable>(id: String, body: T, instance: InstanceProfile) async throws -> Event
     func uploadEventFlyer(eventId: String, imageData: Data, instance: InstanceProfile) async throws -> Event
@@ -253,7 +254,7 @@ final class RemoteEventRepository: EventRepository {
             if e.venueName == nil, let venueId = e.venueId, let name = map[venueId] {
                 var copy = e
                 copy.venueName = name
-                DebugLogger.log("Enrichment: set venue name for event id=\(e.id) -> \(name)")
+                DebugLogger.log("Enrichment: set venue name for event id=\(e.id)")
                 return copy
             }
             return e
@@ -272,7 +273,7 @@ final class RemoteEventRepository: EventRepository {
         if let name = venues.first(where: { $0.id == venueId })?.name {
             var copy = event
             copy.venueName = name
-            DebugLogger.log("Enrichment: set venue name for event id=\(event.id) -> \(name)")
+            DebugLogger.log("Enrichment: set venue name for event id=\(event.id)")
             return copy
         }
         return event
@@ -292,16 +293,7 @@ final class RemoteEventRepository: EventRepository {
             consoleLog("RemoteEventRepository: fetched \(enriched.count) events for instance=\(instance.displayName) (id=\(instance.id))")
             return enriched
         } catch {
-            consoleError("RemoteEventRepository: listEvents failed for instance=\(instance.displayName) (id=\(instance.id)) error=\(error.localizedDescription)")
-            if case let DecodingError.dataCorrupted(context) = error {
-                consoleError("DecodingError.dataCorrupted: codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            } else if case let DecodingError.keyNotFound(key, context) = error {
-                consoleError("DecodingError.keyNotFound: key=\(key.stringValue) codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            } else if case let DecodingError.typeMismatch(type, context) = error {
-                consoleError("DecodingError.typeMismatch: type=\(type) codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            } else if case let DecodingError.valueNotFound(type, context) = error {
-                consoleError("DecodingError.valueNotFound: type=\(type) codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            }
+            consoleError("RemoteEventRepository: listEvents failed for instance id=\(instance.id) errorType=\(type(of: error))")
             if let cached = cache[instance.id] {
                 consoleLog("RemoteEventRepository: returning \(cached.count) cached events after list failure for instance=\(instance.displayName) (id=\(instance.id))")
                 return cached
@@ -330,7 +322,7 @@ final class RemoteEventRepository: EventRepository {
             let error = NSError(domain: "RemoteEventRepository", code: 404, userInfo: [NSLocalizedDescriptionKey: "Event not found for id=\(id)"])
             throw error
         } catch {
-            consoleError("RemoteEventRepository: getEvent selection failed for id=\(id) on instance=\(instance.displayName) (id=\(instance.id)) error=\(error.localizedDescription)")
+            consoleError("RemoteEventRepository: getEvent selection failed for id=\(id) on instance id=\(instance.id) errorType=\(type(of: error))")
             // If list retrieval fails, bubble up the error
             throw error
         }
@@ -393,7 +385,7 @@ final class RemoteEventRepository: EventRepository {
             consoleLog("RemoteEventRepository: fetched event resources venues=\(response.resources.venues.count) curators=\(response.resources.curators.count) talent=\(response.resources.talent.count) for instance=\(instance.displayName) (id=\(instance.id))")
             return response.resources
         } catch {
-            consoleError("RemoteEventRepository: listEventResources failed for instance=\(instance.displayName) (id=\(instance.id)) error=\(error.localizedDescription)")
+            consoleError("RemoteEventRepository: listEventResources failed for instance id=\(instance.id) errorType=\(type(of: error))")
             if let cached = resourcesCache[instance.id] {
                 consoleLog("RemoteEventRepository: returning cached resources after failure for instance=\(instance.displayName) (id=\(instance.id))")
                 return cached
@@ -443,7 +435,7 @@ final class RemoteEventRepository: EventRepository {
                 resolvedFlyerId = try await uploadFlyer(flyerData, instance: instance)
                 DebugLogger.log("RemoteEventRepository: uploaded flyer, received id=\(resolvedFlyerId ?? "nil")")
             } catch {
-                DebugLogger.error("RemoteEventRepository: flyer upload failed: \(error.localizedDescription)")
+                DebugLogger.error("RemoteEventRepository: flyer upload failed errorType=\(type(of: error))")
                 // Proceed without flyer if upload fails
             }
         }
@@ -520,7 +512,7 @@ final class RemoteEventRepository: EventRepository {
             )
             return enriched
         } catch {
-            consoleError("RemoteEventRepository: createEvent failed on instance=\(instance.displayName) (id=\(instance.id)) error=\(error.localizedDescription)")
+            consoleError("RemoteEventRepository: createEvent failed on instance id=\(instance.id) errorType=\(type(of: error))")
             EventInstrumentation.error(
                 action: "event_create_failure",
                 eventId: event.id,
@@ -531,15 +523,6 @@ final class RemoteEventRepository: EventRepository {
                     "payloadTimeZone": (timeZoneOverride ?? payloadTimeZoneProvider()).identifier
                 ]
             )
-            if case let DecodingError.dataCorrupted(context) = error {
-                consoleError("DecodingError.dataCorrupted: codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            } else if case let DecodingError.keyNotFound(key, context) = error {
-                consoleError("DecodingError.keyNotFound: key=\(key.stringValue) codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            } else if case let DecodingError.typeMismatch(type, context) = error {
-                consoleError("DecodingError.typeMismatch: type=\(type) codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            } else if case let DecodingError.valueNotFound(type, context) = error {
-                consoleError("DecodingError.valueNotFound: type=\(type) codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            }
             throw error
         }
     }
@@ -587,7 +570,7 @@ final class RemoteEventRepository: EventRepository {
                     resolvedFlyerId = try await uploadFlyer(flyerData, instance: instance)
                     DebugLogger.log("RemoteEventRepository: uploaded flyer, received id=\(resolvedFlyerId ?? "nil")")
                 } catch {
-                    DebugLogger.error("RemoteEventRepository: flyer upload failed: \(error.localizedDescription)")
+                    DebugLogger.error("RemoteEventRepository: flyer upload failed errorType=\(type(of: error))")
                 }
             }
             
@@ -597,8 +580,6 @@ final class RemoteEventRepository: EventRepository {
             // Never send venue_address1 - it creates unwanted venues
             // Backend requires at least one of: venue_id or event_url
             let venueAddress1Value: String? = nil
-            
-            DebugLogger.log("RemoteEventRepository update DTO values: venueId=\(safeVenueId ?? "nil") venueAddress1=\(venueAddress1Value ?? "nil") eventUrl=\(eventUrlString ?? "nil")")
             
             let dto = UpdateEventDTO(
                 id: event.id,
@@ -640,12 +621,6 @@ final class RemoteEventRepository: EventRepository {
                 tickets: options?.tickets,
                 paymentUrl: options?.paymentUrl
             )
-            // Debug: Log the actual JSON payload
-            if let jsonData = try? JSONEncoder().encode(dto),
-               let jsonString = String(data: jsonData, encoding: .utf8) {
-                DebugLogger.log("RemoteEventRepository update JSON payload: \(jsonString)")
-            }
-            
             EventInstrumentation.log(
                 action: "event_update_request",
                 eventId: event.id,
@@ -659,7 +634,7 @@ final class RemoteEventRepository: EventRepository {
                     "sendingRoleValue": "omit",
                     "dto_venueId": dto.venueId ?? "null",
                     "dto_venueAddress1": dto.venueAddress1 ?? "null",
-                    "dto_eventUrl": dto.eventUrl ?? "null"
+                    "hasEventUrl": String(!(dto.eventUrl ?? "").isEmpty)
                 ]
             )
             let response: EventDetailResponse = try await httpClient.request(
@@ -684,7 +659,6 @@ final class RemoteEventRepository: EventRepository {
             
             upsert(enriched, for: instance)
             consoleLog("RemoteEventRepository: updated event id=\(enriched.id) for instance=\(instance.displayName) (id=\(instance.id))")
-            DebugLogger.log("Server returned after update: venueId=\(enriched.venueId ?? "nil") eventUrl=\(enriched.onlineURL?.absoluteString ?? "nil")")
             EventInstrumentation.log(
                 action: "event_update_success",
                 eventId: enriched.id,
@@ -693,12 +667,12 @@ final class RemoteEventRepository: EventRepository {
                 metadata: [
                     "publishState": enriched.publishState.rawValue,
                     "returned_venueId": enriched.venueId ?? "null",
-                    "returned_eventUrl": enriched.onlineURL?.absoluteString ?? "null"
+                    "hasReturnedEventUrl": String(enriched.onlineURL != nil)
                 ]
             )
             return enriched
         } catch {
-            consoleError("RemoteEventRepository: updateEvent failed for id=\(event.id) on instance=\(instance.displayName) (id=\(instance.id)) error=\(error.localizedDescription)")
+            consoleError("RemoteEventRepository: updateEvent failed for id=\(event.id) on instance id=\(instance.id) errorType=\(type(of: error))")
             EventInstrumentation.error(
                 action: "event_update_failure",
                 eventId: event.id,
@@ -706,17 +680,21 @@ final class RemoteEventRepository: EventRepository {
                 instance: instance,
                 error: error
             )
-            if case let DecodingError.dataCorrupted(context) = error {
-                consoleError("DecodingError.dataCorrupted: codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            } else if case let DecodingError.keyNotFound(key, context) = error {
-                consoleError("DecodingError.keyNotFound: key=\(key.stringValue) codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            } else if case let DecodingError.typeMismatch(type, context) = error {
-                consoleError("DecodingError.typeMismatch: type=\(type) codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            } else if case let DecodingError.valueNotFound(type, context) = error {
-                consoleError("DecodingError.valueNotFound: type=\(type) codingPath=\(context.codingPath.map { $0.stringValue }.joined(separator: ".")) debug=\(context.debugDescription)")
-            }
             throw error
         }
+    }
+
+    func cloneEvent(id: String, instance: InstanceProfile) async throws -> Event {
+        let response: GenericEventResponse = try await httpClient.request(
+            "/api/events/\(id)/clone",
+            method: .post,
+            query: nil,
+            body: Optional<Event>.none,
+            instance: instance
+        )
+        upsert(response.data, for: instance)
+        removeFromCache(id: id, instance: instance)
+        return response.data
     }
 
     func deleteEvent(id: String, instance: InstanceProfile) async throws {
@@ -731,7 +709,7 @@ final class RemoteEventRepository: EventRepository {
             removeFromCache(id: id, instance: instance)
             consoleLog("RemoteEventRepository: deleted event id=\(id) for instance=\(instance.displayName) (id=\(instance.id))")
         } catch {
-            consoleError("RemoteEventRepository: deleteEvent failed for id=\(id) on instance=\(instance.displayName) (id=\(instance.id)) error=\(error.localizedDescription)")
+            consoleError("RemoteEventRepository: deleteEvent failed for id=\(id) on instance id=\(instance.id) errorType=\(type(of: error))")
             throw error
         }
     }
@@ -762,7 +740,7 @@ final class RemoteEventRepository: EventRepository {
             )
             return response.data
         } catch {
-            consoleError("RemoteEventRepository: patchEvent failed for id=\(id) on instance=\(instance.displayName) (id=\(instance.id)) error=\(error.localizedDescription)")
+            consoleError("RemoteEventRepository: patchEvent failed for id=\(id) on instance id=\(instance.id) errorType=\(type(of: error))")
             EventInstrumentation.error(
                 action: "event_patch_failure",
                 eventId: id,
@@ -797,7 +775,7 @@ final class RemoteEventRepository: EventRepository {
             uploadRequest.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
         }
         
-        consoleLog("uploadEventFlyer: Uploading to events/flyer/\(eventId), full URL: \(uploadURL.absoluteString)")
+        consoleLog("uploadEventFlyer: Uploading flyer for event id=\(eventId)")
         let (uploadData, uploadResponse) = try await URLSession.shared.data(for: uploadRequest)
         
         guard let httpUploadResponse = uploadResponse as? HTTPURLResponse else {
@@ -806,7 +784,7 @@ final class RemoteEventRepository: EventRepository {
         
         guard (200...299).contains(httpUploadResponse.statusCode) else {
             let errorMsg = String(data: uploadData, encoding: .utf8) ?? "No response body"
-            consoleError("uploadEventFlyer: Upload failed \(httpUploadResponse.statusCode): \(errorMsg)")
+            consoleError("uploadEventFlyer: Upload failed with status \(httpUploadResponse.statusCode)")
             throw NSError(domain: "EventRepository", code: httpUploadResponse.statusCode, userInfo: [
                 NSLocalizedDescriptionKey: "Failed to upload flyer",
                 NSLocalizedFailureReasonErrorKey: errorMsg
@@ -823,37 +801,11 @@ final class RemoteEventRepository: EventRepository {
             }
         }
         
-        // Log raw response for debugging - search for flyer fields
+        // Decode only the required field presence; never log raw response payloads.
         if let responseString = String(data: uploadData, encoding: .utf8) {
-            consoleLog("uploadEventFlyer: Raw response length: \(responseString.count) characters")
-            consoleLog("uploadEventFlyer: FULL raw response: \(responseString)")
-            
-            // Check if flyer fields exist anywhere in response and extract their values
             let hasImageUrl = responseString.contains("flyer_image_url")
             let hasImageId = responseString.contains("flyer_image_id")
-            consoleLog("uploadEventFlyer: Response contains 'flyer_image_url': \(hasImageUrl)")
-            consoleLog("uploadEventFlyer: Response contains 'flyer_image_id': \(hasImageId)")
-            
-            // Extract the actual JSON values using regex
-            if hasImageUrl {
-                let pattern = "\"flyer_image_url\"\\s*:\\s*([^,}\\]]+)"
-                if let regex = try? NSRegularExpression(pattern: pattern, options: []),
-                   let match = regex.firstMatch(in: responseString, options: [], range: NSRange(responseString.startIndex..., in: responseString)),
-                   let valueRange = Range(match.range(at: 1), in: responseString) {
-                    let value = String(responseString[valueRange]).trimmingCharacters(in: .whitespaces)
-                    consoleLog("uploadEventFlyer: flyer_image_url value in JSON: \(value)")
-                }
-            }
-            
-            if hasImageId {
-                let pattern = "\"flyer_image_id\"\\s*:\\s*([^,}\\]]+)"
-                if let regex = try? NSRegularExpression(pattern: pattern, options: []),
-                   let match = regex.firstMatch(in: responseString, options: [], range: NSRange(responseString.startIndex..., in: responseString)),
-                   let valueRange = Range(match.range(at: 1), in: responseString) {
-                    let value = String(responseString[valueRange]).trimmingCharacters(in: .whitespaces)
-                    consoleLog("uploadEventFlyer: flyer_image_id value in JSON: \(value)")
-                }
-            }
+            consoleLog("uploadEventFlyer: response fields present url=\(hasImageUrl) id=\(hasImageId)")
         }
         
         let decoder = JSONDecoder()

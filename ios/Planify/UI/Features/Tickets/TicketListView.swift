@@ -126,7 +126,7 @@ struct TicketListView: View {
             .task {
                 await searchTickets()
             }
-            .onChange(of: instanceStore.activeInstance?.id) { _, _ in
+            .onChange(of: instanceStore.activeInstance?.id) { _ in
                 tickets = []
                 errorMessage = nil
                 Task { await searchTickets() }

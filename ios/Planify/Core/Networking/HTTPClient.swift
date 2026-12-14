@@ -98,11 +98,8 @@ final class HTTPClient: HTTPClientProtocol {
         if response.statusCode >= 200 && response.statusCode < 300 {
             let contentType = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
             if !contentType.contains("json") {
-                let bodyPreview = String(data: data, encoding: .utf8) ?? "<non-UTF8 body>"
-                let limited = String(bodyPreview.prefix(1024))
-                let urlString = response.url?.absoluteString ?? path
-                DebugLogger.error("Non-JSON 2xx response for \(urlString). Hint: Verify instance.baseURL points to the API root and that X-API-Key is set. Content-Type=\(contentType). Body preview=\n\(limited)")
-                throw APIError.decodingError(NSError(domain: "HTTPClient", code: -2, userInfo: [NSLocalizedDescriptionKey: "Non-JSON 2xx response"]), bodyPreview: limited)
+                DebugLogger.error("Non-JSON 2xx response. Verify the API root and authentication.")
+                throw APIError.decodingError(NSError(domain: "HTTPClient", code: -2, userInfo: [NSLocalizedDescriptionKey: "Non-JSON 2xx response"]), bodyPreview: nil)
             }
         }
 
@@ -143,10 +140,8 @@ final class HTTPClient: HTTPClientProtocol {
                     }
                 }
             }
-            let bodyPreview = String(data: data, encoding: .utf8) ?? "<non-UTF8 body>"
-            DebugLogger.error("Decoding failed for \(T.self). Error: \(error.localizedDescription)")
-            DebugLogger.error("Status OK, body:\n\(bodyPreview)")
-            throw APIError.decodingError(error, bodyPreview: bodyPreview)
+            DebugLogger.error("Decoding failed for \(T.self)")
+            throw APIError.decodingError(error, bodyPreview: nil)
         }
     }
 
@@ -204,10 +199,8 @@ final class HTTPClient: HTTPClientProtocol {
         instance: InstanceProfile,
         additionalHeaders: [String: String]? = nil
     ) async throws -> (Data, HTTPURLResponse) {
-        DebugLogger.network("HTTPClient.performRequest path=\(path) base=\(instance.baseURL.absoluteString)")
-        
         guard var urlComponents = URLComponents(url: instance.baseURL, resolvingAgainstBaseURL: false) else {
-            DebugLogger.error("HTTPClient: failed to construct URLComponents for base=\(instance.baseURL) and path=\(path)")
+            DebugLogger.error("HTTPClient: failed to construct URL components")
             throw APIError.invalidURL
         }
 
@@ -230,11 +223,9 @@ final class HTTPClient: HTTPClientProtocol {
         }
 
         guard let url = urlComponents.url else {
-            DebugLogger.error("HTTPClient: failed to construct URL for base=\(instance.baseURL) and path=\(path)")
+            DebugLogger.error("HTTPClient: failed to construct URL")
             throw APIError.invalidURL
         }
-
-        DebugLogger.network("Resolved URL: \(url.absoluteString)")
 
         var request = URLRequest(url: url)
         request.httpMethod = method.rawValue
@@ -249,62 +240,39 @@ final class HTTPClient: HTTPClientProtocol {
             request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
             DebugLogger.network("Auth header: X-API-Key: <redacted>")
         } else {
-            DebugLogger.network("Auth header: no API key available for instance \(instance.displayName)")
+            DebugLogger.network("Auth header: no API key available")
         }
 
         // Add any additional headers (e.g., CSRF tokens)
         if let additionalHeaders = additionalHeaders {
             for (key, value) in additionalHeaders {
                 request.setValue(value, forHTTPHeaderField: key)
-                DebugLogger.network("Additional header: \(key): <redacted>")
             }
         }
-
-        DebugLogger.network("Request headers: \(request.allHTTPHeaderFields ?? [:])")
 
         if let body = body {
             do {
                 let encoded = try jsonEncoder.encode(AnyEncodable(body))
                 request.httpBody = encoded
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                if let body = request.httpBody, let s = String(data: body, encoding: .utf8) {
-                    DebugLogger.network("Request body: \(s.prefix(1024))")
-                }
             } catch {
                 throw APIError.encodingError(error)
             }
         }
 
-        if let method = request.httpMethod {
-            DebugLogger.network("HTTP ➡️ \(method) \(request.url?.absoluteString ?? "<nil>")")
-        } else {
-            DebugLogger.network("HTTP ➡️ <unknown method> \(request.url?.absoluteString ?? "<nil>")")
-        }
-        if let headers = request.allHTTPHeaderFields { DebugLogger.network("HTTP headers: \(headers)") }
-        if let body = request.httpBody, let str = String(data: body, encoding: .utf8) { DebugLogger.network("HTTP body: \(str)") }
+        DebugLogger.network("HTTP request method=\(method.rawValue)")
 
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await urlSession.data(for: request)
         } catch {
-            DebugLogger.error("HTTPClient: network error for \(request.httpMethod ?? "<nil>") \(request.url?.absoluteString ?? "<nil>") error=\(error.localizedDescription)")
+            DebugLogger.error("HTTPClient: network error")
             throw APIError.networkError(error)
         }
 
         if let http = response as? HTTPURLResponse {
-            let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? "<nil>"
-            DebugLogger.network("HTTP ⬅️ status=\(http.statusCode) url=\(http.url?.absoluteString ?? "<nil>") content-type=\(contentType)")
-            let preview = String(data: data, encoding: .utf8) ?? "<non-UTF8 body>"
-            let limited = String(preview.prefix(2048))
-            if (200..<300).contains(http.statusCode) {
-                DebugLogger.network("HTTP ⬅️ body (2xx): \(limited)")
-                if !contentType.lowercased().contains("json") {
-                    DebugLogger.network("Warning: 2xx response with non-JSON content-type: \(contentType)")
-                }
-            } else {
-                DebugLogger.network("HTTP ⬅️ body (non-2xx): \(limited)")
-            }
+            DebugLogger.network("HTTP response status=\(http.statusCode)")
         }
 
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -315,10 +283,10 @@ final class HTTPClient: HTTPClientProtocol {
         case 200..<300:
             return (data, httpResponse)
         case 401:
-            DebugLogger.error("HTTPClient: unauthorized response (401) for \(httpResponse.url?.absoluteString ?? "<nil>")")
+            DebugLogger.error("HTTPClient: unauthorized response (401)")
             throw APIError.unauthorized
         case 403:
-            DebugLogger.error("HTTPClient: forbidden response (403) for \(httpResponse.url?.absoluteString ?? "<nil>")")
+            DebugLogger.error("HTTPClient: forbidden response (403)")
             throw APIError.forbidden
         case 429:
             // Parse Retry-After header. It can be either an integer number of seconds or an HTTP-date.
@@ -331,11 +299,11 @@ final class HTTPClient: HTTPClientProtocol {
                 // Optionally, try to parse HTTP-date formats if needed in the future.
                 return nil
             }
-            DebugLogger.error("HTTPClient: rate limited (429) for \(httpResponse.url?.absoluteString ?? "<nil>") retryAfter=\(retryAfter?.description ?? "nil")")
+            DebugLogger.error("HTTPClient: rate limited (429) retryAfter=\(retryAfter?.description ?? "nil")")
             throw APIError.rateLimited(retryAfter: retryAfter)
         default:
             let message = String(data: data, encoding: .utf8)
-            DebugLogger.error("HTTPClient: server error status=\(httpResponse.statusCode) url=\(httpResponse.url?.absoluteString ?? "<nil>") message=\(message ?? "<no body>")")
+            DebugLogger.error("HTTPClient: server error status=\(httpResponse.statusCode)")
             throw APIError.serverError(statusCode: httpResponse.statusCode, message: message)
         }
     }

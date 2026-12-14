@@ -19,7 +19,8 @@ import okhttp3.Response
 import java.net.URLEncoder
 
 class HttpClient(private val apiKeyStore: ApiKeyStore) {
-    private val json = Json {
+    @PublishedApi
+    internal val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
         isLenient = true
@@ -41,7 +42,7 @@ class HttpClient(private val apiKeyStore: ApiKeyStore) {
         val contentType = response.header("Content-Type").orEmpty().lowercase()
         if (response.isSuccessful && !contentType.contains("json")) {
             val preview = data.decodeToString().take(1024)
-            DebugLogger.error("Non-JSON 2xx response for ${response.request.url}")
+            DebugLogger.error("Non-JSON 2xx response")
             throw ApiError.DecodingError("Non-JSON response", preview)
         }
         if (data.isEmpty()) {
@@ -107,7 +108,7 @@ class HttpClient(private val apiKeyStore: ApiKeyStore) {
             requestBuilder.method(method.value, requestBody)
             val request = requestBuilder.build()
 
-            DebugLogger.network("HTTP ➡️ ${method.value} ${request.url}")
+            DebugLogger.network("HTTP ➡️ ${method.value} ${sanitizedRequestPath(request.url.encodedPath)}")
 
             val response = client.newCall(request).execute()
             val bytes = response.body?.bytes() ?: ByteArray(0)
@@ -154,6 +155,22 @@ class HttpClient(private val apiKeyStore: ApiKeyStore) {
         }
         return url.toString()
     }
+}
+
+internal fun sanitizedRequestPath(encodedPath: String): String {
+    val sensitiveSegments = setOf("ticket", "tickets", "scan")
+    val routeSegments = setOf("scan", "view")
+    val segments = encodedPath.split('/').filter { it.isNotBlank() }
+    if (segments.isEmpty()) return "/"
+    return segments.mapIndexed { index, segment ->
+        if (index > 0
+            && segments[index - 1].lowercase() in sensitiveSegments
+            && segment.lowercase() !in routeSegments) {
+            "<redacted>"
+        } else {
+            segment
+        }
+    }.joinToString("/", prefix="/")
 }
 
 enum class HttpMethod(val value: String) {

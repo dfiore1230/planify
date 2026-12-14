@@ -21,6 +21,7 @@ struct InstanceOnboardingPlaceholder: View {
                         .bold()
 
                     TextField("https://events.example.com", text: $urlString)
+                        .accessibilityIdentifier("ServerURLField")
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
                         .autocorrectionDisabled()
@@ -34,6 +35,7 @@ struct InstanceOnboardingPlaceholder: View {
                             .font(.headline)
 
                         SecureField("API Key", text: $apiKey)
+                            .accessibilityIdentifier("ServerAPIKeyField")
                             .padding()
                             .background(Color(.secondarySystemBackground))
                             .cornerRadius(8)
@@ -54,6 +56,7 @@ struct InstanceOnboardingPlaceholder: View {
                                 }
                             }
                     }
+                    .accessibilityIdentifier("ConnectServerButton")
                     .disabled(urlString.isEmpty || apiKey.isEmpty || isConnecting)
 
                     Spacer()
@@ -92,8 +95,6 @@ struct InstanceOnboardingPlaceholder: View {
             return
         }
 
-        print("Onboarding: discovery for base \(normalizedURL.absoluteString)")
-
         isConnecting = true
         Task {
             do {
@@ -102,11 +103,7 @@ struct InstanceOnboardingPlaceholder: View {
 
                 let capabilities = try await discoveryService.fetchCapabilities(from: normalizedURL)
 
-                print("Onboarding: capabilities OK, apiBase=\(capabilities.apiBaseURL), features=\(capabilities.features)")
-
                 let branding = try await brandingService.fetchBranding(from: capabilities)
-
-                print("Onboarding: branding OK, endpoint=\(capabilities.brandingEndpoint)")
 
                 let authService = AuthService(httpClient: httpClient)
 
@@ -189,9 +186,6 @@ struct InstanceOnboardingPlaceholder: View {
             }
         }
 
-        // Temporary diagnostic print
-        print("normalizedBaseURL input=\(input) -> result=\(resultURL?.absoluteString ?? "nil")")
-
         return resultURL
     }
 
@@ -200,10 +194,7 @@ struct InstanceOnboardingPlaceholder: View {
             switch apiError {
             case .serverError(let statusCode, let message):
                 return "Server error (status: \(statusCode)). \(message ?? "No details provided.")"
-            case .decodingError(let underlying, let bodyPreview):
-                if let bodyPreview, !bodyPreview.isEmpty {
-                    DebugLogger.error("Decoding error with body preview: \(bodyPreview.prefix(1024))")
-                }
+            case .decodingError(let underlying, _):
                 return "Failed to decode response from server."
             case .encodingError(let underlying):
                 return "Failed to encode request: \(underlying.localizedDescription)"
@@ -264,7 +255,7 @@ struct EventsListView: View {
                 }
             }
             .task { await bootstrapIfNeeded() }
-            .onChange(of: instanceStore.activeInstance?.id) { _, _ in
+            .onChange(of: instanceStore.activeInstance?.id) { _ in
                 viewModel.events = []
                 viewModel.errorMessage = nil
                 Task { await bootstrapIfNeeded() }
@@ -673,7 +664,7 @@ struct SettingsView: View {
             .onAppear {
                 selectedTimeZone = appSettings.timeZoneIdentifier
             }
-            .onChange(of: selectedTimeZone) { _, newValue in
+            .onChange(of: selectedTimeZone) { newValue in
                 appSettings.timeZoneIdentifier = newValue
             }
             .alert("Authentication", isPresented: $showingAlert) {

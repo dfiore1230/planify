@@ -15,10 +15,7 @@ enum APIError: LocalizedError, Equatable {
         switch self {
         case .invalidURL:
             return "Invalid server URL."
-        case .decodingError(_, let bodyPreview):
-            if let bodyPreview, !bodyPreview.isEmpty {
-                return "Unexpected response from server: \(bodyPreview)"
-            }
+        case .decodingError:
             return "Unexpected response from server."
         case .encodingError:
             return "Failed to encode request."

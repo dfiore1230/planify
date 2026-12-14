@@ -9,6 +9,7 @@ struct EventDetailView: View {
     @State private var isPerformingAction: Bool = false
     @State private var actionError: String?
     @State private var showingDeleteConfirm: Bool = false
+    @State private var showingCloneConfirm: Bool = false
     @State private var showingScanner: Bool = false
     @State private var isProcessingScan: Bool = false
     @State private var scanResult: ScanResult?
@@ -55,16 +56,6 @@ struct EventDetailView: View {
         }
         let path = urlString.hasPrefix("/") ? urlString : "/" + urlString
         return URL(string: baseURLString + path)
-    }
-
-    private func normalizeEventIdFromQR(_ raw: String) -> String? {
-        if let intVal = Int(raw) { return String(intVal) }
-        if let data = Data(base64Encoded: raw),
-           let decoded = String(data: data, encoding: .utf8),
-           let intVal = Int(decoded) {
-            return String(intVal)
-        }
-        return nil
     }
 
     var body: some View {
@@ -164,12 +155,15 @@ struct EventDetailView: View {
 
             if !event.ticketTypes.isEmpty {
                 Section(header: Text("Tickets")) {
-                    Button {
-                        showingScanner = true
-                    } label: {
-                        Label("Scan Ticket", systemImage: "qrcode.viewfinder")
+                    if event.canScan {
+                        Button {
+                            showingScanner = true
+                        } label: {
+                            Label("Scan Ticket", systemImage: "qrcode.viewfinder")
+                        }
+                        .accessibilityIdentifier("ScanTicketButton")
+                        .disabled(isProcessingScan)
                     }
-                    .disabled(isProcessingScan)
                     
                     ForEach(event.ticketTypes) { ticket in
                         HStack {
@@ -189,17 +183,36 @@ struct EventDetailView: View {
             }
 
             Section(header: Text("Quick actions")) {
-                Button(role: .destructive) {
-                    showingDeleteConfirm = true
-                } label: {
-                    Label("Delete event", systemImage: "trash")
+                if event.canClone {
+                    Button {
+                        showingCloneConfirm = true
+                    } label: {
+                        Label("Clone event", systemImage: "doc.on.doc")
+                    }
+                    .accessibilityIdentifier("CloneEventButton")
+                    .disabled(isPerformingAction)
+                    .alert("Clone Event", isPresented: $showingCloneConfirm) {
+                        Button("Clone") { Task { await cloneEvent() } }
+                        Button("Cancel", role: .cancel) { }
+                    } message: {
+                        Text("Create a draft copy of this event. Sales, attendees, and check-ins will not be copied.")
+                    }
                 }
-                .disabled(isPerformingAction)
-                .alert("Delete Event", isPresented: $showingDeleteConfirm) {
-                    Button("Delete", role: .destructive) { Task { await deleteEvent() } }
-                    Button("Cancel", role: .cancel) { }
-                } message: {
-                    Text("This action cannot be undone.")
+
+                if event.canDelete {
+                    Button(role: .destructive) {
+                        showingDeleteConfirm = true
+                    } label: {
+                        Label("Delete event", systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("DeleteEventButton")
+                    .disabled(isPerformingAction)
+                    .alert("Delete Event", isPresented: $showingDeleteConfirm) {
+                        Button("Delete", role: .destructive) { Task { await deleteEvent() } }
+                        Button("Cancel", role: .cancel) { }
+                    } message: {
+                        Text("This action cannot be undone.")
+                    }
                 }
 
                 if let actionError {
@@ -212,8 +225,11 @@ struct EventDetailView: View {
         .navigationTitle("Event")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button("Edit") {
-                    isEditing = true
+                if event.canEdit {
+                    Button("Edit") {
+                        isEditing = true
+                    }
+                    .accessibilityIdentifier("EditEventButton")
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -269,25 +285,6 @@ struct EventDetailView: View {
         guard !isProcessingScan else { return }
         isProcessingScan = true
 
-        // Parse QR locally to aid debugging
-        // Can be either plain code or legacy URL format
-        var extractedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        var extractedEventId: String? = nil
-        
-        if let url = URL(string: code) {
-            let parts = url.pathComponents.filter { $0 != "/" }
-            if parts.count >= 4 && parts[0] == "ticket" && parts[1] == "view" {
-                // Legacy URL format
-                var urlCode = parts[3]
-                if let decoded = urlCode.removingPercentEncoding { urlCode = decoded }
-                extractedCode = urlCode
-                extractedEventId = normalizeEventIdFromQR(parts[2]) ?? parts[2]
-            }
-        }
-        
-        // Log debug info to console only
-        print("[Scan Debug] code: \(extractedCode), event_id: \(String(describing: extractedEventId))")
-        
         do {
             let result = try await checkInRepository.scanTicket(
                 code: code,
@@ -327,7 +324,6 @@ struct EventDetailView: View {
                 }
             }
         } catch let apiError as APIError {
-            // APIError.decodingError may include a body preview in its localizedDescription.
             // Avoid showing that raw body to users; present a generic, user-friendly message instead.
             await MainActor.run {
                 scanResult = nil
@@ -355,6 +351,25 @@ struct EventDetailView: View {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     withAnimation { showingScanToast = false }
                 }
+            }
+        }
+    }
+
+    private func cloneEvent() async {
+        guard !isPerformingAction else { return }
+        isPerformingAction = true
+        actionError = nil
+        do {
+            let cloned = try await repository.cloneEvent(id: event.id, instance: instance)
+            await MainActor.run {
+                event = cloned
+                onSave?(cloned)
+                isPerformingAction = false
+            }
+        } catch {
+            await MainActor.run {
+                actionError = error.localizedDescription
+                isPerformingAction = false
             }
         }
     }

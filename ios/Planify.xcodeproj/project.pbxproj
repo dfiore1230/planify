@@ -6,7 +6,19 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		85F7359B00ED93808DC708D3 /* E2E_Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FD91D07900F3CE640AC3DE /* E2E_Tests.swift */; };
+		8E6119DE9611BF59377B425F /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4B91184074953B722FAF4228 /* Foundation.framework */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
+		7AE20EAD175231437014DD30 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9D4890A72EE5DEB1009F8E07 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9D4890AE2EE5DEB1009F8E07;
+			remoteInfo = Planify;
+		};
 		9D6495492EE71926001D2712 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 9D4890A72EE5DEB1009F8E07 /* Project object */;
@@ -17,8 +29,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		4B91184074953B722FAF4228 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		5CB1368DE1D2F4CCB0223373 /* PlanifyUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; name = PlanifyUITests.xctest; path = PlanifyUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9D4890AF2EE5DEB1009F8E07 /* Planify.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Planify.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		9D6495452EE71925001D2712 /* PlanifyTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PlanifyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B7FD91D07900F3CE640AC3DE /* E2E_Tests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = E2E_Tests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -43,6 +58,8 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		9D4890B12EE5DEB1009F8E07 /* Planify */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
 			path = Planify;
 			sourceTree = "<group>";
 		};
@@ -58,6 +75,14 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		020FBC9FCE5CF4B6C6FDF31B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8E6119DE9611BF59377B425F /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9D4890AC2EE5DEB1009F8E07 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -75,12 +100,31 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		17A842100FC6EBA0815D893B /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				4B91184074953B722FAF4228 /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		64EE79F252E30C54C0826524 /* PlanifyUITests */ = {
+			isa = PBXGroup;
+			children = (
+				B7FD91D07900F3CE640AC3DE /* E2E_Tests.swift */,
+			);
+			name = PlanifyUITests;
+			path = PlanifyUITests;
+			sourceTree = "<group>";
+		};
 		9D4890A62EE5DEB1009F8E07 = {
 			isa = PBXGroup;
 			children = (
 				9D4890B12EE5DEB1009F8E07 /* Planify */,
 				9D6495462EE71926001D2712 /* PlanifyTests */,
 				9D4890B02EE5DEB1009F8E07 /* Products */,
+				A9DBC787EB4553AB53FAFFC6 /* Frameworks */,
+				64EE79F252E30C54C0826524 /* PlanifyUITests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -89,13 +133,40 @@
 			children = (
 				9D4890AF2EE5DEB1009F8E07 /* Planify.app */,
 				9D6495452EE71925001D2712 /* PlanifyTests.xctest */,
+				5CB1368DE1D2F4CCB0223373 /* PlanifyUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		A9DBC787EB4553AB53FAFFC6 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				17A842100FC6EBA0815D893B /* iOS */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		5B897B7F8ECA9D0BEA0569EA /* PlanifyUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D247E1E0870A012C5CC74701 /* Build configuration list for PBXNativeTarget "PlanifyUITests" */;
+			buildPhases = (
+				90597BB2A8FEF1595AFAA7F9 /* Sources */,
+				020FBC9FCE5CF4B6C6FDF31B /* Frameworks */,
+				31C52AAE40CB799623BF6793 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B74A3400AA51FA96AD402997 /* PBXTargetDependency */,
+			);
+			name = PlanifyUITests;
+			productName = PlanifyUITests;
+			productReference = 5CB1368DE1D2F4CCB0223373 /* PlanifyUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		9D4890AE2EE5DEB1009F8E07 /* Planify */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 9D4890BA2EE5DEB2009F8E07 /* Build configuration list for PBXNativeTarget "Planify" */;
@@ -112,8 +183,6 @@
 				9D4890B12EE5DEB1009F8E07 /* Planify */,
 			);
 			name = Planify;
-			packageProductDependencies = (
-			);
 			productName = Planify;
 			productReference = 9D4890AF2EE5DEB1009F8E07 /* Planify.app */;
 			productType = "com.apple.product-type.application";
@@ -135,8 +204,6 @@
 				9D6495462EE71926001D2712 /* PlanifyTests */,
 			);
 			name = PlanifyTests;
-			packageProductDependencies = (
-			);
 			productName = PlanifyTests;
 			productReference = 9D6495452EE71925001D2712 /* PlanifyTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -176,11 +243,19 @@
 			targets = (
 				9D4890AE2EE5DEB1009F8E07 /* Planify */,
 				9D6495442EE71925001D2712 /* PlanifyTests */,
+				5B897B7F8ECA9D0BEA0569EA /* PlanifyUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		31C52AAE40CB799623BF6793 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9D4890AD2EE5DEB1009F8E07 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -198,6 +273,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		90597BB2A8FEF1595AFAA7F9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				85F7359B00ED93808DC708D3 /* E2E_Tests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9D4890AB2EE5DEB1009F8E07 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -220,9 +303,56 @@
 			target = 9D4890AE2EE5DEB1009F8E07 /* Planify */;
 			targetProxy = 9D6495492EE71926001D2712 /* PBXContainerItemProxy */;
 		};
+		B74A3400AA51FA96AD402997 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Planify;
+			target = 9D4890AE2EE5DEB1009F8E07 /* Planify */;
+			targetProxy = 7AE20EAD175231437014DD30 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		063179AFD615FE5289698CE5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7CN98TCSR8;
+				EXECUTABLE_NAME = PlanifyUITests;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.dfiore1230.PlanifyUITests;
+				PRODUCT_NAME = PlanifyUITests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Planify;
+				VALIDATE_PRODUCT = YES;
+				WRAPPER_EXTENSION = xctest;
+			};
+			name = Release;
+		};
+		4888E758CCDEE69C76570FB9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7CN98TCSR8;
+				EXECUTABLE_NAME = PlanifyUITests;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.dfiore1230.PlanifyUITests;
+				PRODUCT_NAME = PlanifyUITests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Planify;
+				WRAPPER_EXTENSION = xctest;
+			};
+			name = Debug;
+		};
 		9D4890B82EE5DEB2009F8E07 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -276,7 +406,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -334,7 +464,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -480,6 +610,15 @@
 			buildConfigurations = (
 				9D64954C2EE71926001D2712 /* Debug */,
 				9D64954D2EE71926001D2712 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D247E1E0870A012C5CC74701 /* Build configuration list for PBXNativeTarget "PlanifyUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				063179AFD615FE5289698CE5 /* Release */,
+				4888E758CCDEE69C76570FB9 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -250,12 +250,12 @@ struct VenueFormView: View {
                         }
                     }
                 }
-                .onChange(of: profileImageSelection) { _, newValue in
+                .onChange(of: profileImageSelection) { newValue in
                     Task {
                         await uploadProfileImage(newValue)
                     }
                 }
-                .onChange(of: headerImageSelection) { _, newValue in
+                .onChange(of: headerImageSelection) { newValue in
                     Task {
                         await uploadHeaderImage(newValue)
                     }
@@ -682,7 +682,7 @@ struct VenueFormView: View {
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         
         let uploadURL = instance.baseURL.appendingPathComponent("media")
-        DebugLogger.log("VenueFormView: Uploading to: \(uploadURL.absoluteString)")
+        DebugLogger.log("VenueFormView: Starting media upload")
         
         var request = URLRequest(url: uploadURL)
         request.httpMethod = "POST"
@@ -711,22 +711,17 @@ struct VenueFormView: View {
         DebugLogger.log("VenueFormView: Upload response status: \(httpResponse.statusCode)")
         
         guard httpResponse.statusCode == 200 || httpResponse.statusCode == 201 else {
-            if let responseString = String(data: data, encoding: .utf8) {
-                DebugLogger.log("VenueFormView: Error response: \(responseString)")
-            }
+            DebugLogger.log("VenueFormView: Media upload returned an error status")
             throw NSError(domain: "Upload", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: "Upload failed with status \(httpResponse.statusCode)"])
         }
         
         // Parse response to get the uploaded image URL from nested asset object
-        if let responseString = String(data: data, encoding: .utf8) {
-            DebugLogger.log("VenueFormView: Upload response: \(responseString)")
-        }
+        DebugLogger.log("VenueFormView: Media upload succeeded")
         
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let asset = json["asset"] as? [String: Any],
            let url = asset["url"] as? String {
             let absoluteURL = makeAbsoluteURL(url, baseURL: instance.baseURL)
-            DebugLogger.log("VenueFormView: Parsed URL: \(url) -> Absolute: \(absoluteURL)")
             return absoluteURL
         }
         

@@ -4,17 +4,9 @@
 
 The test server must use the beta/pre-release Docker image; production installations must continue to use `latest` or their pinned production image.
 
-The Docker image is built and published by `.github/workflows/docker-publish.yml` with `channel=beta`, `build_docker=true`, `build_zip=false`, and `push=true`.
+To produce both the Docker image and the archive required by the web updater, run `.github/workflows/docker-publish.yml` with `channel=beta`, `build_docker=true`, `build_zip=true`, and `push=true`. The prerelease is published after the image build and points to the source revision used for the build.
 
-Verified beta build:
-
-- Workflow: https://github.com/dfiore1230/planify/actions/runs/48851425794
-- Version: `20261211-02b`
-- Image tag: `ghcr.io/dfiore1230/planify:beta`
-
-Docker-only beta builds create both the image tag and a GitHub prerelease record. The web updater reads the latest prerelease record and will not be updated by Docker tags alone.
-
-The beta prerelease `20261211-02b` includes `planify.zip`. The web updater can now fetch and validate that archive instead of reporting "Archive file not found."
+Docker-only builds do not create an updater release. The previous `20261211-02b` archive was packaged from a different revision than its release tag; do not treat it as a verified release.
 
 On `testevents.fior.es`, use Compose without a source/build fallback:
 
@@ -35,7 +27,7 @@ export PLANIFY_IMAGE=ghcr.io/dfiore1230/planify:beta
 docker compose pull
 ```
 
-The container entrypoint runs `php artisan migrate --force` automatically during startup. Do not replace or edit application files inside the running container.
+The container entrypoint runs `php artisan migrate --force` automatically during startup. Back up the database and validate migrations before recreating the container. Web-updater changes to application files inside a container do not persist when it is recreated; use the corresponding Docker image for persistent deployment.
 
 Before iOS testing, verify:
 
@@ -99,4 +91,4 @@ xcodebuild -exportArchive \
 
 ## TestFlight
 
-Upload the exported IPA through Xcode Organizer or Transporter using the signed-in Apple account. The signed archive and export are ready; the server-dependent smoke test must pass first.
+Upload the exported IPA through Xcode Organizer or Transporter using the signed-in Apple account. The signed archive and export predate subsequent changes. Rebuild them and complete the server-dependent smoke test before release.

@@ -843,7 +843,7 @@ class EventController extends Controller
             'user_id' => optional($user)->id,
         ]);
 
-        return redirect(route('events.view', ['hash' => $hash]))
+        return redirect(route('event.view', ['hash' => $hash]))
                 ->with('message', __('messages.event_updated'));
     }
 

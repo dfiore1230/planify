@@ -221,12 +221,12 @@ struct TalentFormView: View {
                         }
                     }
                 }
-                .onChange(of: profileImageSelection) { _, newValue in
+                .onChange(of: profileImageSelection) { newValue in
                     Task {
                         await uploadProfileImage(newValue)
                     }
                 }
-                .onChange(of: headerImageSelection) { _, newValue in
+                .onChange(of: headerImageSelection) { newValue in
                     Task {
                         await uploadHeaderImage(newValue)
                     }
@@ -513,7 +513,7 @@ struct TalentFormView: View {
         
         // Create request
         let uploadURL = instance.baseURL.appendingPathComponent("media")
-        DebugLogger.log("TalentFormView: Uploading to: \(uploadURL.absoluteString)")
+        DebugLogger.log("TalentFormView: Starting image upload")
         
         var request = URLRequest(url: uploadURL)
         request.httpMethod = "POST"
@@ -541,22 +541,17 @@ struct TalentFormView: View {
         DebugLogger.log("TalentFormView: Upload response status: \(httpResponse.statusCode)")
         
         guard (200...299).contains(httpResponse.statusCode) else {
-            if let responseString = String(data: responseData, encoding: .utf8) {
-                DebugLogger.log("TalentFormView: Error response: \(responseString)")
-            }
+            DebugLogger.log("TalentFormView: Image upload returned an error status")
             throw URLError(.badServerResponse)
         }
         
         // Parse response to get image URL from nested asset object
-        if let responseString = String(data: responseData, encoding: .utf8) {
-            DebugLogger.log("TalentFormView: Upload response: \(responseString)")
-        }
+        DebugLogger.log("TalentFormView: Image upload succeeded")
         
         if let json = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
            let asset = json["asset"] as? [String: Any],
            let imageUrl = asset["url"] as? String {
             let absoluteURL = makeAbsoluteURL(imageUrl, baseURL: instance.baseURL)
-            DebugLogger.log("TalentFormView: Parsed URL: \(imageUrl) -> Absolute: \(absoluteURL)")
             return absoluteURL
         }
         

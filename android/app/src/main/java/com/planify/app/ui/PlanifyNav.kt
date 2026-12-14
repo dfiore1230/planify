@@ -28,7 +28,6 @@ import com.planify.app.ui.screens.*
 
 sealed class TabDestination(val route: String, val label: String, val icon: ImageVector) {
     object Events : TabDestination("events", "Events", Icons.Filled.CalendarToday)
-    object Talent : TabDestination("talent", "Talent", Icons.Filled.Groups)
     object Venues : TabDestination("venues", "Venues", Icons.Filled.LocationCity)
     object Tickets : TabDestination("tickets", "Tickets", Icons.Filled.ConfirmationNumber)
     object Settings : TabDestination("settings", "Settings", Icons.Filled.Settings)
@@ -37,7 +36,7 @@ sealed class TabDestination(val route: String, val label: String, val icon: Imag
 @Composable
 fun PlanifyNav() {
     val navController = rememberNavController()
-    val tabs = remember { listOf(TabDestination.Events, TabDestination.Talent, TabDestination.Venues, TabDestination.Tickets, TabDestination.Settings) }
+    val tabs = remember { listOf(TabDestination.Events, TabDestination.Venues, TabDestination.Tickets, TabDestination.Settings) }
 
     val instanceStore = LocalInstanceStore.current
     val active = instanceStore.activeInstance()
@@ -71,17 +70,6 @@ fun PlanifyNav() {
             composable("events/edit/{eventId}") { backStack ->
                 val eventId = backStack.arguments?.getString("eventId") ?: ""
                 EventFormScreen(navController, eventId)
-            }
-
-            composable(TabDestination.Talent.route) { TalentListScreen(navController) }
-            composable("talent/detail/{talentId}") { backStack ->
-                val id = backStack.arguments?.getString("talentId") ?: "0"
-                TalentDetailScreen(navController, id.toInt())
-            }
-            composable("talent/new") { TalentFormScreen(navController, null) }
-            composable("talent/edit/{talentId}") { backStack ->
-                val id = backStack.arguments?.getString("talentId") ?: "0"
-                TalentFormScreen(navController, id.toInt())
             }
 
             composable(TabDestination.Venues.route) { VenueListScreen(navController) }

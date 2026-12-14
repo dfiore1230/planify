@@ -4,6 +4,8 @@ import com.planify.app.util.objectOrNull
 import com.planify.app.util.string
 import com.planify.app.util.stringAny
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 
 data class BrandingResponse(

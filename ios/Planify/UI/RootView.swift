@@ -27,11 +27,6 @@ struct MainTabView: View {
                     Label("Events", systemImage: "calendar")
                 }
             
-            TalentListView()
-                .tabItem {
-                    Label("Talent", systemImage: "person.3")
-                }
-            
             VenueListView()
                 .tabItem {
                     Label("Venues", systemImage: "building.2")

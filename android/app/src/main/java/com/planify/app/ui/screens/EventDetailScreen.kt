@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -28,6 +30,7 @@ import com.planify.app.LocalInstanceStore
 import com.planify.app.LocalRepositories
 import com.planify.app.data.model.Event
 import com.planify.app.util.DateFormatters
+import kotlinx.coroutines.launch
 
 @Composable
 fun EventDetailScreen(navController: NavController, eventId: String) {
@@ -39,6 +42,9 @@ fun EventDetailScreen(navController: NavController, eventId: String) {
     var event by remember { mutableStateOf<Event?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isCloning by remember { mutableStateOf(false) }
+    var showCloneConfirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(instance?.id, eventId) {
         if (instance == null) return@LaunchedEffect
@@ -72,6 +78,12 @@ fun EventDetailScreen(navController: NavController, eventId: String) {
             eventValue.description?.let { Text(it, modifier = Modifier.padding(top = 8.dp)) }
 
             Row(modifier = Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = { showCloneConfirm = true },
+                    enabled = !isCloning
+                ) {
+                    Text(if (isCloning) "Cloning..." else "Clone")
+                }
                 Button(onClick = { navController.navigate("events/edit/${eventValue.id}") }) {
                     Icon(Icons.Filled.Edit, contentDescription = "Edit")
                     Text("Edit", modifier = Modifier.padding(start = 8.dp))
@@ -82,5 +94,41 @@ fun EventDetailScreen(navController: NavController, eventId: String) {
                 }
             }
         }
+    }
+
+    if (showCloneConfirm) {
+        AlertDialog(
+            onDismissRequest = { showCloneConfirm = false },
+            title = { Text("Clone event") },
+            text = { Text("Create a draft copy. Sales, attendees, and check-ins will not be copied.") },
+            confirmButton = {
+                Button(onClick = {
+                    showCloneConfirm = false
+                    val activeInstance = instance
+                    val displayedEventId = event?.id
+                    if (activeInstance != null && displayedEventId != null) {
+                        scope.launch {
+                            isCloning = true
+                            try {
+                                val cloned = repositories.eventRepository.cloneEvent(displayedEventId, activeInstance)
+                                event = cloned
+                                errorMessage = null
+                            } catch (e: Exception) {
+                                errorMessage = e.message
+                            } finally {
+                                isCloning = false
+                            }
+                        }
+                    }
+                }) {
+                    Text("Clone")
+                }
+            },
+            dismissButton = {
+                Button(onClick = { showCloneConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

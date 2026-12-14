@@ -60,7 +60,7 @@ struct VenueListView: View {
             .task {
                 await loadVenues()
             }
-            .onChange(of: instanceStore.activeInstance?.id) { _, _ in
+            .onChange(of: instanceStore.activeInstance?.id) { _ in
                 venues = []
                 errorMessage = nil
                 Task { await loadVenues() }

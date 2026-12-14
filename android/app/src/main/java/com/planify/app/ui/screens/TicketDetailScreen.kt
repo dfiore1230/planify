@@ -32,7 +32,7 @@ fun TicketDetailScreen(navController: NavController, ticketId: Int) {
     val repositories = LocalRepositories.current
     val instance = instanceStore.activeInstance()
 
-    var sale by remember { mutableStateOf<TicketSale?>(null) }
+    var sale by remember(instance?.id, ticketId) { mutableStateOf<TicketSale?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -69,7 +69,9 @@ fun TicketDetailScreen(navController: NavController, ticketId: Int) {
         }
 
         val saleValue = sale
-        if (saleValue != null) {
+        if (instance == null) {
+            Text("Select a server to view tickets.", color = MaterialTheme.colorScheme.error)
+        } else if (saleValue != null) {
             Text("${saleValue.name} (${saleValue.displayStatus})", style = MaterialTheme.typography.headlineSmall)
             Text(saleValue.email, modifier = Modifier.padding(top = 8.dp))
 

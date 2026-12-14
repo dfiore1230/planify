@@ -24,6 +24,12 @@ struct Event: Codable, Identifiable, Equatable {
     var onlineURL: URL?
     var isRecurring: Bool?
     var attendeesVisible: Bool?
+    var ownerId: String?
+    var canEdit: Bool
+    var canClone: Bool
+    var canDelete: Bool
+    var canTransferOwner: Bool
+    var canScan: Bool
 
     // Raw fields captured from server payload for precise wall-time comparison
     var rawStartsAtString: String?
@@ -71,6 +77,9 @@ struct Event: Codable, Identifiable, Equatable {
         case eventUrl = "event_url"
         case isRecurring = "is_recurring"
         case attendeesVisible = "attendees_visible"
+        case ownerId
+        case ownerIdSnake = "owner_id"
+        case permissions
         case rawStartsAtString = "starts_at"
         case rawEndsAtString = "ends_at"
     }
@@ -125,6 +134,32 @@ struct Event: Codable, Identifiable, Equatable {
         let name: String?
     }
 
+    struct Permissions: Decodable {
+        let canEdit: Bool
+        let canClone: Bool
+        let canDelete: Bool
+        let canTransferOwner: Bool
+        let canScan: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case canEdit, canClone, canDelete, canTransferOwner, canScan
+            case canEditSnake = "can_edit"
+            case canCloneSnake = "can_clone"
+            case canDeleteSnake = "can_delete"
+            case canTransferOwnerSnake = "can_transfer_owner"
+            case canScanSnake = "can_scan"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            canEdit = try container.decodeIfPresent(Bool.self, forKey: .canEdit) ?? container.decode(Bool.self, forKey: .canEditSnake)
+            canClone = try container.decodeIfPresent(Bool.self, forKey: .canClone) ?? container.decode(Bool.self, forKey: .canCloneSnake)
+            canDelete = try container.decodeIfPresent(Bool.self, forKey: .canDelete) ?? container.decode(Bool.self, forKey: .canDeleteSnake)
+            canTransferOwner = try container.decodeIfPresent(Bool.self, forKey: .canTransferOwner) ?? container.decode(Bool.self, forKey: .canTransferOwnerSnake)
+            canScan = try container.decodeIfPresent(Bool.self, forKey: .canScan) ?? container.decode(Bool.self, forKey: .canScanSnake)
+        }
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
@@ -132,6 +167,14 @@ struct Event: Codable, Identifiable, Equatable {
         name = try container.decode(String.self, forKey: .name)
         description = try container.decodeIfPresent(String.self, forKey: .description)
         venueName = nil
+        ownerId = try container.decodeIfPresent(String.self, forKey: .ownerId)
+            ?? container.decodeIfPresent(String.self, forKey: .ownerIdSnake)
+        let permissions = try container.decodeIfPresent(Permissions.self, forKey: .permissions)
+        canEdit = permissions?.canEdit ?? false
+        canClone = permissions?.canClone ?? false
+        canDelete = permissions?.canDelete ?? false
+        canTransferOwner = permissions?.canTransferOwner ?? false
+        canScan = permissions?.canScan ?? false
 
         // Capture raw server fields for wall-time comparison
         let rawStarts = try container.decodeIfPresent(String.self, forKey: .rawStartsAtString)
@@ -146,7 +189,7 @@ struct Event: Codable, Identifiable, Equatable {
 
         if let decodedStart = try Self.decodeDate(
             from: container,
-            keys: [.startAt, .startsAt, .startTime, .start],
+            keys: [.startAt, .startsAt, .startTime, .start, .rawStartsAtString],
             timeZone: tzForParsing
         ) {
             startAt = decodedStart
@@ -167,7 +210,7 @@ struct Event: Codable, Identifiable, Equatable {
 
         if let explicitEnd = try Self.decodeDate(
             from: container,
-            keys: [.endAt, .endsAt, .endTime, .end],
+            keys: [.endAt, .endsAt, .endTime, .end, .rawEndsAtString],
             timeZone: tzForParsing
         ) {
             endAt = explicitEnd
@@ -279,7 +322,13 @@ struct Event: Codable, Identifiable, Equatable {
         onlineURL: URL? = nil,
         timezone: String? = nil,
         isRecurring: Bool? = nil,
-        attendeesVisible: Bool? = nil
+        attendeesVisible: Bool? = nil,
+        ownerId: String? = nil,
+        canEdit: Bool = false,
+        canClone: Bool = false,
+        canDelete: Bool = false,
+        canTransferOwner: Bool = false,
+        canScan: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -304,6 +353,12 @@ struct Event: Codable, Identifiable, Equatable {
         self.onlineURL = onlineURL
         self.isRecurring = isRecurring
         self.attendeesVisible = attendeesVisible
+        self.ownerId = ownerId
+        self.canEdit = canEdit
+        self.canClone = canClone
+        self.canDelete = canDelete
+        self.canTransferOwner = canTransferOwner
+        self.canScan = canScan
 
         self.rawStartsAtString = nil
         self.rawEndsAtString = nil
@@ -342,6 +397,7 @@ struct Event: Codable, Identifiable, Equatable {
         try container.encodeIfPresent(onlineURL, forKey: .url)
         try container.encodeIfPresent(isRecurring, forKey: .isRecurring)
         try container.encodeIfPresent(attendeesVisible, forKey: .attendeesVisible)
+        try container.encodeIfPresent(ownerId, forKey: .ownerId)
         if !talentIds.isEmpty {
             try container.encode(talentIds, forKey: .members)
             let memberInts: [Int] = talentIds.compactMap { Int($0) }

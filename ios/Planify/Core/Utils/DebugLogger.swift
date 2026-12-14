@@ -12,26 +12,23 @@ enum DebugLogger {
     private static let networkLogger = Logger(subsystem: subsystem, category: "network")
 
     private static func mirrorToXcodeConsole(_ message: String) {
-        // Xcode 15+ no longer exposes the debug console as a TTY, which caused
-        // the previous detection using `isatty` to suppress all mirrored
-        // messages. Writing directly to stderr keeps the console output visible
-        // even in Release builds, which is helpful when debugging on device or
-        // with TestFlight installs.
+        #if DEBUG
         fputs("[Planify] \(message)\n", stderr)
+        #endif
     }
 
     static func log(_ message: String) {
         mirrorToXcodeConsole(message)
-        generalLogger.debug("\(message, privacy: .public)")
+        generalLogger.debug("\(message, privacy: .private)")
     }
 
     static func error(_ message: String) {
         mirrorToXcodeConsole(message)
-        generalLogger.error("\(message, privacy: .public)")
+        generalLogger.error("\(message, privacy: .private)")
     }
 
     static func network(_ message: String) {
         mirrorToXcodeConsole(message)
-        networkLogger.debug("\(message, privacy: .public)")
+        networkLogger.debug("\(message, privacy: .private)")
     }
 }

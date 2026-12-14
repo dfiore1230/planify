@@ -234,52 +234,33 @@ final class RemoteCheckInRepository: CheckInRepositoryProtocol {
             let usage_status: String
         }
         
-        // UITest helper: allow injecting specific server responses by using special test codes.
-        // When running with --uitesting, a code starting with "UITEST_404" will simulate a 404 Not Found
-        // so we can deterministically exercise the client-side handling without hitting the network.
-        // Also support a 419/unauthorized simulation via a code starting with "UITEST_419" which throws
-        // an .unauthorized APIError to exercise the unauthorized handling path.
-        // Support a "UITEST_2XX_MALFORMED" prefix to simulate a successful (2xx) response that
-        // contains an unexpected/malformed body; the client should fall back to a generic success
-        // result and log the decode issue to the console (UI must not show raw bodies).
-        if ProcessInfo.processInfo.arguments.contains("--uitesting") {
-            if ticketCode.starts(with: "UITEST_404") {
-                throw APIError.serverError(statusCode: 404, message: "Ticket not found (UITest)")
-            }
-            if ticketCode.starts(with: "UITEST_419") {
-                throw APIError.unauthorized
-            }
-            if ticketCode.starts(with: "UITEST_2XX_MALFORMED") {
-                // Simulate the fallback path: log an error and return a generic admitted result.
-                DebugLogger.error("UITest: Simulating malformed 2xx response for code \(ticketCode)")
-                return ScanResult(status: .admitted, message: "Ticket scanned (server confirmed).")
-            }
-        }
-
-        // Try to pre-fetch sale_ticket_id to assist backend scan resolution (optional)
+        // Ticket secrets must not be placed in search queries or diagnostic logs.
         var resolvedSaleTicketId: Int? = nil
-        do {
-            let ticketRepository = RemoteTicketRepository(httpClient: httpClient)
-            let (sales, _) = try await ticketRepository.searchPage(eventId: nil, query: ticketCode, page: 1, perPage: 1, instance: instance)
-            if let sale = sales.first {
-                resolvedSaleTicketId = sale.tickets.first?.id
-            }
-        } catch {
-            // Non-fatal: proceed without sale_ticket_id
-        }
         
         do {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--uitesting") {
+                if ticketCode.starts(with: "UITEST_404") {
+                    throw APIError.serverError(statusCode: 404, message: "Ticket not found")
+                }
+                if ticketCode.starts(with: "UITEST_401") {
+                    throw APIError.unauthorized
+                }
+                if ticketCode.starts(with: "UITEST_2XX_MALFORMED") {
+                    return ScanResult(status: .unknown, message: "Unable to confirm scan. Check admission before retrying.")
+                }
+            }
+            #endif
+
             // Use the proper API endpoint: POST /api/tickets/scan
             // This endpoint requires API key authentication (no CSRF tokens needed)
             struct ScanRequest: Encodable {
-                let ticketCode: String
-
-                enum CodingKeys: String, CodingKey {
-                    case ticketCode = "ticket_code"
-                }
+                let code: String
+                let eventId: String?
             }
 
-            let scanRequest = ScanRequest(ticketCode: ticketCode)
+            let selectedEventId = eventId.trimmingCharacters(in: .whitespacesAndNewlines)
+            let scanRequest = ScanRequest(code: ticketCode, eventId: selectedEventId.isEmpty ? nil : selectedEventId)
 
             // Use raw request so we can handle unexpected shapes while still
             // honoring a successful 2xx response.
@@ -293,8 +274,8 @@ final class RemoteCheckInRepository: CheckInRepositoryProtocol {
             )
 
             // If server returned 2xx, attempt to decode permissively; if decoding
-            // fails, attempt JSONSerialization-based extraction as a fallback and
-            // treat 2xx as a successful scan (server already recorded the scan).
+            // fails, attempt JSONSerialization-based extraction as a fallback.
+            // A 2xx is never admitted unless the response contains an entry and sale identity.
             if (200..<300).contains(rawResponse.statusCode) {
                 // Try structured decode first
                 let localDecoder = JSONDecoder()
@@ -325,10 +306,12 @@ final class RemoteCheckInRepository: CheckInRepositoryProtocol {
                 // Fallback: parse with JSONSerialization to extract minimal fields
                 if let json = try? JSONSerialization.jsonObject(with: rawData, options: []) as? [String: Any],
                    let dataDict = json["data"] as? [String: Any],
+                   let entryId = dataDict["entry_id"] as? Int, entryId > 0,
+                   let confirmedSaleId = dataDict["sale_id"] as? Int, confirmedSaleId > 0,
                    let sale = dataDict["sale"] as? [String: Any]
                 {
                     let holderName = sale["name"] as? String
-                    let saleId = sale["id"] as? Int ?? (dataDict["sale_id"] as? Int ?? resolvedSaleTicketId)
+                    let saleId = confirmedSaleId
                     let scannedAt = dataDict["scanned_at"] as? String
                     let eventDict = sale["event"] as? [String: Any]
                     let eventName = eventDict?["name"] as? String
@@ -337,22 +320,9 @@ final class RemoteCheckInRepository: CheckInRepositoryProtocol {
                     let checkedInAtDate = scannedAt.flatMap { ISO8601DateFormatter().date(from: $0) }
                     let messageStr = holderName.map { "✓ \($0) - Ticket scanned successfully" } ?? "✓ Ticket scanned successfully"
 
-                    // Attempt to resolve sale_ticket_id via search (best-effort)
-                    Task {
-                        do {
-                            let ticketRepository = RemoteTicketRepository(httpClient: httpClient)
-                            let (sales, _) = try await ticketRepository.searchPage(eventId: nil, query: ticketCode, page: 1, perPage: 1, instance: instance)
-                            if let saleObj = sales.first {
-                                resolvedSaleTicketId = saleObj.tickets.first?.id
-                            }
-                        } catch {
-                            // ignore
-                        }
-                    }
-
                     return ScanResult(
                         status: .admitted,
-                        ticketId: saleId.map { String($0) } ?? nil,
+                        ticketId: String(saleId),
                         holder: holderName,
                         eventId: eventIdStr,
                         eventName: eventName,
@@ -364,20 +334,8 @@ final class RemoteCheckInRepository: CheckInRepositoryProtocol {
                     )
                 }
 
-                // If we reach here, decoding & extraction both failed but server returned 2xx.
-                // Treat as success (server has recorded scan) but return a generic success result.
-                // Try to resolve sale_ticket_id in background to help UX.
-                Task {
-                    do {
-                        let ticketRepository = RemoteTicketRepository(httpClient: httpClient)
-                        let (sales, _) = try await ticketRepository.searchPage(eventId: nil, query: ticketCode, page: 1, perPage: 1, instance: instance)
-                        if let sale = sales.first {
-                            resolvedSaleTicketId = sale.tickets.first?.id
-                        }
-                    } catch { }
-                }
-
-                return ScanResult(status: .admitted, message: "Ticket scanned (server confirmed).", saleTicketId: resolvedSaleTicketId)
+                // A 2xx without the expected admission identifiers is inconclusive.
+                return ScanResult(status: .unknown, message: "Unable to confirm scan. Check admission before retrying.", saleTicketId: resolvedSaleTicketId)
             }
 
             // If we somehow received a non-2xx response without an error, surface it as a server error
@@ -387,7 +345,20 @@ final class RemoteCheckInRepository: CheckInRepositoryProtocol {
             switch apiError {
             case .serverError(let status, let message):
                 let text = message ?? "Ticket scan failed"
-                
+
+                if let data = message?.data(using: .utf8),
+                   let response = try? JSONDecoder().decode(ScanErrorResponse.self, from: data) {
+                    if status == 409 && response.code == "wrong_event" {
+                        return ScanResult(status: .wrongEvent, message: "This ticket is for a different event", saleTicketId: resolvedSaleTicketId)
+                    }
+                    if status == 409 && response.code == "already_used" {
+                        return ScanResult(status: .alreadyUsed, message: "This ticket has already been used", saleTicketId: resolvedSaleTicketId)
+                    }
+                    if status == 422 && response.code == "individual_ticket_required" {
+                        return ScanResult(status: .invalid, message: "Scan an individual ticket QR code", saleTicketId: resolvedSaleTicketId)
+                    }
+                }
+
                 // 404: Ticket not found
                 if status == 404 || text.localizedCaseInsensitiveContains("Ticket not found") {
                     return ScanResult(status: .invalid, message: "Ticket not found", saleTicketId: resolvedSaleTicketId)
@@ -422,13 +393,16 @@ final class RemoteCheckInRepository: CheckInRepositoryProtocol {
             case .forbidden:
                 return ScanResult(status: .invalid, message: "Forbidden. Missing permissions.", saleTicketId: resolvedSaleTicketId)
             case .decodingError:
-                // Avoid showing raw server response in UI; log details and return a generic message.
-                DebugLogger.error("Scan failed due to decoding error: \(apiError)")
+                DebugLogger.error("Scan failed due to decoding error")
                 return ScanResult(status: .invalid, message: "Invalid server response", saleTicketId: resolvedSaleTicketId)
             default:
                 return ScanResult(status: .unknown, message: apiError.errorDescription, saleTicketId: resolvedSaleTicketId)
             }
         }
+    }
+
+    private struct ScanErrorResponse: Decodable {
+        let code: String?
     }
 
     private static func normalizeEventId(_ raw: String) -> Int? {

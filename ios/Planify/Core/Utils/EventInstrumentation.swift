@@ -31,7 +31,7 @@ enum EventInstrumentation {
         metadata: [String: String] = [:]
     ) {
         var extendedMetadata = metadata
-        extendedMetadata["error"] = error.localizedDescription
+        extendedMetadata["errorType"] = String(describing: type(of: error))
         let message = formattedMessage(
             level: "ERROR",
             action: action,

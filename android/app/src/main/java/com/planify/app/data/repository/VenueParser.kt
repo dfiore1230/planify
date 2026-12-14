@@ -4,6 +4,8 @@ import com.planify.app.data.model.*
 import com.planify.app.util.*
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 object VenueParser {
     fun parseDetail(obj: JsonObject): VenueDetail {

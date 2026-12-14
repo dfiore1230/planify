@@ -125,8 +125,6 @@ Route::middleware(['auth', 'verified', 'active'])->group(function ()
     Route::get('/assets/images', [ImageController::class, 'index'])->name('images.index');
     Route::post('/assets/images', [ImageController::class, 'store'])->name('images.store');
     Route::delete('/assets/images/{image}', [ImageController::class, 'destroy'])->name('images.destroy');
-    Route::get('/events/{hash}/view', [EventController::class, 'view'])->name('events.view');
-    // Backwards-compatible named route expected by tests
     Route::get('/events/{hash}/view', [EventController::class, 'view'])->name('event.view');
     Route::post('/events/{hash}/invites', [EventController::class, 'sendInvites'])->name('event.invites.send');
     Route::post('/events/{hash}/comments/{comment}/approve', [EventCommentController::class, 'approve'])->name('event.comments.approve');

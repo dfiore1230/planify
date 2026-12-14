@@ -5,6 +5,8 @@ import com.planify.app.util.string
 import com.planify.app.util.stringAny
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 
 data class EventRole(
@@ -22,6 +24,7 @@ data class EventGroup(
 data class EventResources(
     val venues: List<EventRole> = emptyList(),
     val curators: List<EventRole> = emptyList(),
+    val hosts: List<EventRole> = emptyList(),
     val talent: List<EventRole> = emptyList(),
     val categories: List<String> = emptyList(),
     val groups: List<EventGroup> = emptyList()
@@ -31,6 +34,7 @@ data class EventResources(
             val nested = obj.objectOrNull("data") ?: obj
             val venues = parseRoles(nested["venues"] as? JsonArray)
             val curators = parseRoles(nested["curators"] as? JsonArray)
+            val hosts = parseRoles(nested["hosts"] as? JsonArray).ifEmpty { curators }
             val talent = parseRoles(nested["talent"] as? JsonArray)
             val categories = (nested["categories"] as? JsonArray)
                 ?.mapNotNull { it.jsonPrimitive.contentOrNull }
@@ -44,7 +48,7 @@ data class EventResources(
                     EventGroup(id, name, slug)
                 }
                 ?: emptyList()
-            return EventResources(venues, curators, talent, categories, groups)
+            return EventResources(venues, curators, hosts, talent, categories, groups)
         }
 
         private fun parseRoles(array: JsonArray?): List<EventRole> {

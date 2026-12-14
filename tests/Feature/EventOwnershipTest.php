@@ -37,6 +37,36 @@ class EventOwnershipTest extends TestCase
         $this->assertFalse($follower->fresh()->canEditEvent($event));
     }
 
+    public function test_updating_event_tickets_saves_and_redirects_to_event_view()
+    {
+        $owner = User::factory()->create();
+        $venue = Role::factory()->ofType('venue')->create(['user_id' => $owner->id]);
+        $venue->members()->attach($owner->id, ['level' => 'owner']);
+        $event = Event::factory()->create(['user_id' => $owner->id, 'tickets_enabled' => false]);
+        $event->roles()->attach($venue->id, ['is_accepted' => true]);
+        $hash = UrlUtils::encodeId($event->id);
+
+        $response = $this->actingAs($owner)->put(route('event.update', [
+            'subdomain' => $venue->subdomain,
+            'hash' => $hash,
+        ]), [
+            'name' => $event->name,
+            'slug' => $event->slug,
+            'timezone' => 'UTC',
+            'venue_id' => UrlUtils::encodeId($venue->id),
+            'schedule_type' => 'one_time',
+            'starts_at' => $event->starts_at,
+            'tickets_enabled' => '1',
+            'ticket_currency_code' => 'USD',
+            'tickets' => [['type' => 'General', 'price' => '0', 'quantity' => '10']],
+        ]);
+
+        $response->assertSessionHasNoErrors();
+        $response->assertRedirect(route('event.view', ['hash' => $hash]));
+        $this->assertTrue((bool) $event->fresh()->tickets_enabled);
+        $this->assertSame(1, $event->fresh()->tickets()->count());
+    }
+
     public function test_owner_can_transfer_to_admin_collaborator()
     {
         $owner = User::factory()->create();
