@@ -103,6 +103,45 @@ class ScanTicketApiTest extends TestCase
         });
     }
 
+    public function test_web_and_api_scan_use_the_event_calendar_date()
+    {
+        foreach ([
+            ['America/New_York', '2026-12-15 01:00:00', '2026-12-14'],
+            ['Asia/Tokyo', '2026-12-14 16:00:00', '2026-12-15'],
+        ] as [$timezone, $instant, $date]) {
+            $this->travelTo(\Carbon\Carbon::parse($instant, 'UTC'));
+            $event = Event::factory()->create(['timezone' => $timezone]);
+            $this->actingAs($event->user);
+            $sale = Sale::factory()->create(['event_id' => $event->id, 'event_date' => $date]);
+            $ticket = \App\Models\Ticket::factory()->create(['event_id' => $event->id]);
+            $saleTicket = \App\Models\SaleTicket::factory()->create([
+                'sale_id' => $sale->id,
+                'ticket_id' => $ticket->id,
+            ]);
+
+            foreach (['web', 'api'] as $path) {
+                $entry = SaleTicketEntry::factory()->create(['sale_ticket_id' => $saleTicket->id]);
+                $url = $path === 'web'
+                    ? route('ticket.scanned', [UrlUtils::encodeId($event->id), $entry->secret])
+                    : '/api/tickets/scan';
+                $response = $this->postJson($url, ['code' => $entry->secret]);
+                $response->assertStatus($path === 'web' ? 200 : 201)->assertJsonMissingPath('error');
+                $this->assertNotNull($entry->fresh()->scanned_at);
+
+                $sale->update(['event_date' => \Carbon\Carbon::parse($date)->subDay()->toDateString()]);
+                $wrongDateEntry = SaleTicketEntry::factory()->create(['sale_ticket_id' => $saleTicket->id]);
+                $wrongDateUrl = $path === 'web'
+                    ? route('ticket.scanned', [UrlUtils::encodeId($event->id), $wrongDateEntry->secret])
+                    : '/api/tickets/scan';
+                $denied = $this->postJson($wrongDateUrl, ['code' => $wrongDateEntry->secret]);
+                $denied->assertStatus($path === 'web' ? 200 : 400)->assertJsonStructure(['error']);
+                $this->assertNull($wrongDateEntry->fresh()->scanned_at);
+                $sale->update(['event_date' => $date]);
+            }
+        }
+        $this->travelBack();
+    }
+
     public function test_event_scanner_rejects_tickets_from_a_different_event()
     {
         $event = Event::factory()->create();

@@ -223,8 +223,8 @@
                     <p v-if="getAvailableQuantity(ticket) === 0" class="text-lg font-medium text-gray-500">{{ __('messages.sold_out') }}</p>
                     <p v-else>
                     <select 
-                        v-model="ticket.selectedQty"
-                        x-on:change="updateTicketQuantities"
+                        v-model.number="ticket.selectedQty"
+                        v-on:change="updateTicketQuantities"
                         class="block w-24 rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
                         :name="`tickets[${ticket.id}]`" :id="`ticket-${index}`"
                     >

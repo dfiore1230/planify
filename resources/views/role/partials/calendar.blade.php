@@ -719,22 +719,12 @@ const calendarApp = createApp({
             return null;
         },
         getEventDisplayDate(event) {
-            const date = this.getEventDate(event);
-            if (!date) return '';
-            
-            const eventDate = new Date(date);
-            const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 
-                              'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-            const day = eventDate.getDate();
-            const suffix = this.getDaySuffix(day);
-            const month = monthNames[eventDate.getMonth()];
-            
-            return `${month} ${day}${suffix}`;
+            return this.formatMobileDate(this.getEventDate(event));
         },
         formatMobileDate(dateStr) {
             if (!dateStr) return '';
             
-            const eventDate = new Date(dateStr);
+            const eventDate = new Date(dateStr + 'T00:00:00');
             const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 
                               'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
             const day = eventDate.getDate();

@@ -46,3 +46,11 @@
 ## Release blockers
 
 Role-specific behavior and server integration still require end-to-end verification. Other blockers include physical QR/payment/wallet journeys, App Store privacy/disclosure review, and TestFlight/App Review submission.
+
+### Beta test findings
+
+- Live event creation, enabling tickets, cloning configuration, and free checkout were exercised on the test server.
+- Web scanning rejected an order code, admitted an individual ticket once, and rejected its duplicate.
+- A physical iPhone scan rejected a ticket for today as the wrong date. The scan-date fix is local and needs deployment and a live retry.
+- Fixes for schedule-list dates shifting by one day and checkout reporting `updateTicketQuantities is not defined` are local. A browser-only preview confirmed the corrected date and quantity changes without JavaScript errors; deployment validation remains outstanding.
+- Four simulated iPhone error-state checks passed across the initial run and retry; camera-denied and not-found checks required retry after notification/timing failures. This does not establish live role-denial or camera-scan success.

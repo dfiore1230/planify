@@ -732,7 +732,8 @@ class TicketController extends Controller
             return response()->json(['error' => __('messages.you_are_not_authorized_to_scan_this_ticket')], 200);
         }
 
-        if (Carbon::parse($sale->event_date)->format('Y-m-d') !== now()->format('Y-m-d')) {
+        $timezone = $event->getEventTimezone();
+        if (Carbon::parse($sale->event_date, $timezone)->toDateString() !== now($timezone)->toDateString()) {
             return response()->json(['error' => __('messages.this_ticket_is_not_valid_for_today')], 200);
         }
         

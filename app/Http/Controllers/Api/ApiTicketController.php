@@ -269,8 +269,9 @@ class ApiTicketController extends Controller
             }
 
             // Date check: use event timezone
-            $tz = $sale->event->timezone ?: config('app.timezone', 'UTC');
-            $eventDateLocal = Carbon::parse($sale->event_date, 'UTC')->setTimezone($tz)->toDateString();
+            $tz = $sale->event->getEventTimezone();
+            // event_date is an occurrence's calendar date, not a UTC timestamp.
+            $eventDateLocal = Carbon::parse($sale->event_date, $tz)->toDateString();
             $todayLocal = now($tz)->toDateString();
             if ($eventDateLocal !== $todayLocal) {
                 Log::info('scan_by_code: date_mismatch', ['sale_id' => $sale->id ?? null, 'event_date_local' => $eventDateLocal, 'today_local' => $todayLocal]);
