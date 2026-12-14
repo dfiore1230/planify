@@ -1,7 +1,8 @@
 @php
+    $ticketDate = $date ?: $event->getStartDateTime(null, true)?->toDateString();
     $hasLimitedTickets = $event->hasLimitedTickets();
     $totalTicketCapacity = $hasLimitedTickets ? $event->getTotalTicketQuantity() : null;
-    $remainingTicketCapacity = $hasLimitedTickets ? $event->getRemainingTicketQuantity() : null;
+    $remainingTicketCapacity = $hasLimitedTickets ? $event->getRemainingTicketQuantity($ticketDate) : null;
 @endphp
 
 <x-slot name="head">
@@ -15,8 +16,8 @@
                 return {
                     createAccount: @json(old('create_account', false)),
                     marketingOptIn: @json(old('marketing_opt_in', '1') === '1'),
-                    tickets: @json($event->tickets->map(function ($ticket) { 
-                        $data = $ticket->toData(request()->date); 
+                    tickets: @json($event->tickets->map(function ($ticket) use ($ticketDate) {
+                        $data = $ticket->toData($ticketDate);
                         $data['selectedQty'] = old('tickets')[$data['id']] ?? 0;
                         return $data;
                     })),
@@ -137,7 +138,7 @@
     <form action="{{ route('event.checkout', ['subdomain' => $subdomain]) }}" method="post" v-on:submit="validateForm">
         @csrf
         <input type="hidden" name="event_id" value="{{ \App\Utils\UrlUtils::encodeId($event->id) }}">
-        <input type="hidden" name="event_date" value="{{ $date }}">
+        <input type="hidden" name="event_date" value="{{ $ticketDate }}">
         <input type="hidden" name="subdomain" value="{{ $subdomain }}">
 
         <div class="mb-6">

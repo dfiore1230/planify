@@ -339,10 +339,15 @@ class TicketController extends Controller
         }
         $user = auth()->user();
 
+        $request->merge([
+            'event_date' => $request->input('event_date') ?: $event->getStartDateTime(null, true)?->toDateString(),
+        ]);
+
         // Validate basic required fields for all checkout requests
         $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255'],
+            'event_date' => ['required', 'date_format:Y-m-d'],
             'tickets' => ['required', 'array'],
             'marketing_opt_in' => ['nullable', 'boolean'],
         ]);
@@ -412,10 +417,6 @@ class TicketController extends Controller
         $sale->secret = strtolower(Str::random(32));
         $sale->payment_method = $event->payment_method;
         $sale->marketing_opt_in = (bool) $request->boolean('marketing_opt_in');
-
-        if (! $sale->event_date) {
-            $sale->event_date = Carbon::createFromFormat('Y-m-d H:i:s', $event->starts_at, 'UTC')->format('Y-m-d');
-        }
 
         $sale->save();
 
@@ -728,7 +729,7 @@ class TicketController extends Controller
             return response()->json(['error' => __('messages.this_ticket_is_not_valid')], 200);
         }
 
-        if (! $user->canEditEvent($event)) {
+        if (! $user->canScanEvent($event)) {
             return response()->json(['error' => __('messages.you_are_not_authorized_to_scan_this_ticket')], 200);
         }
 

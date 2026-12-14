@@ -313,6 +313,7 @@ Planify ships with a single-tenant role-based access control (RBAC) system that 
 | `permissions` | Canonical permission keys (e.g., `events.publish`, `tickets.refund`). |
 | `role_permissions` | Pivot table mapping system roles to permissions. |
 | `user_roles` | Pivot table mapping users to system roles. |
+| `event_scanners` | Per-event ticket-scanning assignments; never grants event ownership or editing. |
 | `audit_logs` | Append-only log of authentication and operational actions. |
 
 ### Permission keys
@@ -323,6 +324,7 @@ Planify ships with a single-tenant role-based access control (RBAC) system that 
 - `users.manage` – user invitations and updates
 - `resources.manage` – create and edit venues, talent, and curators within scope
 - `resources.view` – read-only access to scoped venues, talent, and curators
+- `tickets.scan` - scan individual tickets for explicitly assigned events
 
 ### Role matrix
 
@@ -331,8 +333,23 @@ Planify ships with a single-tenant role-based access control (RBAC) system that 
 | **SuperAdmin** | Full platform access across every resource. |
 | **Admin** | Manage venues, talent, and curators inside their assigned scope. |
 | **Viewer** | View-only access to the venues, talent, and curators in their scope. |
+| **Scanner** | Scan tickets for assigned events, without event editing, ownership transfer, sales changes, or purchaser exports. |
 
 Admins and viewers are bound to a pick list of venues, talent, and curators configured on the user record. SuperAdmins ignore these scopes and can act on any resource.
+
+### Event-level access
+
+Event ownership and owner/admin membership in an attached schedule grant edit, clone, delete, and scan actions on that event, independently of the global Admin role. Only the event owner or a system administrator can transfer ownership or change scanner assignments. System administrator overrides remain available. Following a schedule alone grants none of these actions.
+
+To configure a scanner after deploying and running the standard migrations:
+
+1. Assign the **Scanner** system role under **Settings > User Management**. Do not grant global Admin just to enable scanning.
+2. Open the event's admin details and select the user under **Event scanners**, then save.
+3. Use **Scan Ticket** in the web sidebar, or open the assigned event in the mobile app. The API event list includes assigned events and advertises scan-only action permissions.
+
+Removing the assignment or Scanner permission revokes scanning for that event. Inactive accounts cannot scan. Assignments are not inherited by cloned events. The default Scanner role has only `tickets.scan`; additional system roles remain additive.
+
+The scanner migration leaves the role and permission definitions in place on rollback, but removes the assignment table. Resource creation, purchaser lists/exports, and sales administration retain their separate permission checks.
 
 The `AuthorizationService` warms a role→permission cache and exposes helper methods that `User::hasPermission()` uses throughout the codebase. The custom `ability` middleware (see `app/Http/Middleware/EnsureAbility.php`) enforces these keys on routes like:
 

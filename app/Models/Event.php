@@ -415,6 +415,11 @@ class Event extends Model
         return $this->hasMany(Sale::class)->where('is_deleted', false);
     }
 
+    public function scanners()
+    {
+        return $this->belongsToMany(User::class, 'event_scanners')->withTimestamps();
+    }
+
     public function invites()
     {
         return $this->hasMany(EventInvite::class);
@@ -1052,7 +1057,7 @@ class Event extends Model
             'can_clone' => $canEdit,
             'can_delete' => $canEdit,
             'can_transfer_owner' => $canTransfer,
-            'can_scan' => $canEdit,
+            'can_scan' => $viewer ? $viewer->canScanEvent($this) : false,
         ];
 
         $data['members'] = $this->members()->mapWithKeys(function ($member) {
@@ -1142,13 +1147,13 @@ class Event extends Model
         });
     }
 
-    public function getTotalTicketsSold()
+    public function getTotalTicketsSold($date = null)
     {
         if (! $this->relationLoaded('tickets')) {
             $this->load('tickets');
         }
 
-        return $this->tickets->sum(function ($ticket) {
+        return $this->tickets->sum(function ($ticket) use ($date) {
             if (! $ticket->sold) {
                 return 0;
             }
@@ -1159,11 +1164,11 @@ class Event extends Model
                 return 0;
             }
 
-            return collect($sold)->sum();
+            return $date !== null ? ($sold[$date] ?? 0) : collect($sold)->sum();
         });
     }
 
-    public function getRemainingTicketQuantity()
+    public function getRemainingTicketQuantity($date = null)
     {
         if (! $this->hasLimitedTickets()) {
             return null;
@@ -1175,7 +1180,7 @@ class Event extends Model
             return null;
         }
 
-        $remaining = $totalQuantity - $this->getTotalTicketsSold();
+        $remaining = $totalQuantity - $this->getTotalTicketsSold($date);
 
         return max($remaining, 0);
     }

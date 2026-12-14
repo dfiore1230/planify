@@ -66,8 +66,15 @@ class ApiEventController extends Controller
             self::MAX_PER_PAGE
         );
 
+        $user = $request->user();
         $events = Event::with('roles')
-                    ->where('user_id', auth()->id())
+                    ->where(function ($query) use ($user) {
+                        $query->where('user_id', $user->id)
+                            ->orWhereHas('roles.members', fn ($members) => $members->where('users.id', $user->id));
+                        if ($user->hasPermission('tickets.scan')) {
+                            $query->orWhereHas('scanners', fn ($scanners) => $scanners->where('users.id', $user->id));
+                        }
+                    })
                     ->paginate($perPage);
 
         /*

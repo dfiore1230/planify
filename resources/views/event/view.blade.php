@@ -173,6 +173,10 @@
                 </div>
             </div>
 
+            @if ($canManageScanners ?? false)
+                @include('event.scanners')
+            @endif
+
             <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
                 <div class="space-y-6 lg:col-span-2">
                     <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg">
@@ -526,8 +530,6 @@
                                                                         @endif
                                                                     </div>
                                                                 </div>
-                                                            </td>
-                                                        </tr>
                                                         @if ($unusedEntries->isNotEmpty())
                                                             <x-modal name="mark-ticket-used-{{ $sale->id }}" focusable>
                                                                 <form method="POST" action="{{ route('sales.mark_used', ['sale_id' => \App\Utils\UrlUtils::encodeId($sale->id)]) }}" class="p-6" x-data="{ mode: 'all' }">
@@ -580,6 +582,8 @@
                                                                 </form>
                                                             </x-modal>
                                                         @endif
+                                                            </td>
+                                                        </tr>
                                                     @endforeach
                                                 </tbody>
                                             </table>

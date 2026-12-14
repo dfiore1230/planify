@@ -52,6 +52,11 @@ class ApiAuthentication
             return response()->json(['error' => 'Invalid API key'], 401);
         }
 
+        if (! $user->isActive()) {
+            $this->logFailedAttempt($clientIp, 'inactive_user', $apiKey);
+            return response()->json(['error' => 'Account is inactive'], 403);
+        }
+
         // Reset failed attempts on successful authentication
         Cache::forget($bruteForceKey);
         

@@ -141,7 +141,7 @@ class EventController extends Controller
         $event_id = UrlUtils::decodeId($hash);
         $event = Event::with(['roles.rooms', 'creatorRole', 'tickets', 'user'])->findOrFail($event_id);
 
-        if (! $request->user()->canEditEvent($event)) {
+        if (! $request->user()->canEditEvent($event) && ! $request->user()->isAdmin()) {
             return redirect()->route('home')->with('error', __('messages.not_authorized'));
         }
 
@@ -206,7 +206,33 @@ class EventController extends Controller
             'invites' => $event->invites()->latest()->get(),
             'pendingComments' => $pendingComments,
             'approvedComments' => $approvedComments,
+            'canManageScanners' => $event->user_id === $request->user()->id || $request->user()->isAdmin(),
+            'scannerUsers' => User::where('status', 'active')
+                ->whereHas('systemRoles.permissions', fn ($query) => $query->where('key', 'tickets.scan'))
+                ->orderBy('name')->get(),
         ]);
+    }
+
+    public function updateScanners(Request $request, $hash)
+    {
+        $event = Event::findOrFail(UrlUtils::decodeId($hash));
+        abort_unless($event->user_id === $request->user()->id || $request->user()->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'scanner_ids' => ['sometimes', 'array'],
+            'scanner_ids.*' => ['required', 'integer', 'distinct', Rule::exists('users', 'id')->whereNull('deleted_at')],
+        ]);
+        $users = User::whereIn('id', $validated['scanner_ids'] ?? [])->get();
+        foreach ($users as $user) {
+            if (! $user->isActive() || ! $user->hasPermission('tickets.scan')) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'scanner_ids' => __('messages.scanner_assignment_invalid'),
+                ]);
+            }
+        }
+        $event->scanners()->sync($users->modelKeys());
+
+        return back()->with('message', __('messages.scanner_assignments_saved'));
     }
 
     public function notifications(Request $request, $subdomain, $hash)

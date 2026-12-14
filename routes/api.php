@@ -21,13 +21,13 @@ Route::middleware([ApiAuthentication::class])->group(function () {
     Route::delete('/roles/{role_id}', [ApiRoleController::class, 'destroy'])->middleware('ability:resources.manage');
     Route::delete('/roles/{role_id}/contacts/{contact}', [ApiRoleController::class, 'destroyContact'])->middleware('ability:resources.manage');
 
-    Route::get('/events', [ApiEventController::class, 'index'])->middleware('ability:resources.view');
+    Route::get('/events', [ApiEventController::class, 'index']);
     Route::get('/events/resources', [ApiEventController::class, 'resources'])->middleware('ability:resources.view');
     Route::post('/events/{subdomain}', [ApiEventController::class, 'store'])->middleware('ability:resources.manage');
-    Route::post('/events/{event_id}/clone', [ApiEventController::class, 'clone'])->middleware('ability:resources.manage');
-    Route::patch('/events/{event_id}', [ApiEventController::class, 'update'])->middleware('ability:resources.manage');
-    Route::post('/events/{event_id}/owner', [ApiEventController::class, 'transferOwnership'])->middleware('ability:resources.manage');
-    Route::delete('/events/{event_id}', [ApiEventController::class, 'destroy'])->middleware('ability:resources.manage');
+    Route::post('/events/{event_id}/clone', [ApiEventController::class, 'clone']);
+    Route::patch('/events/{event_id}', [ApiEventController::class, 'update']);
+    Route::post('/events/{event_id}/owner', [ApiEventController::class, 'transferOwnership']);
+    Route::delete('/events/{event_id}', [ApiEventController::class, 'destroy']);
     Route::post('/events/flyer/{event_id}', [ApiEventController::class, 'flyer'])->middleware('ability:resources.view');
     Route::get('/events/{event_id}/notifications', [ApiEventNotificationController::class, 'show'])->middleware('ability:resources.manage');
     Route::patch('/events/{event_id}/notifications', [ApiEventNotificationController::class, 'update'])->middleware('ability:resources.manage');
@@ -39,7 +39,7 @@ Route::middleware([ApiAuthentication::class])->group(function () {
     // Tickets
     Route::get('/tickets', [\App\Http\Controllers\Api\ApiTicketController::class, 'index'])->middleware('ability:resources.view');
     Route::patch('/tickets/{sale_id}', [\App\Http\Controllers\Api\ApiTicketController::class, 'update'])->middleware('ability:resources.manage');
-    Route::post('/tickets/scan', [\App\Http\Controllers\Api\ApiTicketController::class, 'scanByCode'])->middleware('ability:resources.manage');
+    Route::post('/tickets/scan', [\App\Http\Controllers\Api\ApiTicketController::class, 'scanByCode']);
     Route::post('/tickets/{sale_id}/scan', [\App\Http\Controllers\Api\ApiTicketController::class, 'scan'])->middleware('ability:resources.manage');
     Route::post('/tickets/{sale_id}/checkout', [\App\Http\Controllers\Api\ApiTicketController::class, 'checkout'])->middleware('ability:resources.manage');
     Route::post('/events/{subdomain}/checkout', [\App\Http\Controllers\Api\ApiTicketController::class, 'createSale'])->middleware('ability:resources.manage');

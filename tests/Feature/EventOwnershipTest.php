@@ -5,8 +5,16 @@ namespace Tests\Feature;
 use App\Models\Event;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\SystemRole;
+use App\Models\Sale;
+use App\Models\Ticket;
+use App\Models\SaleTicket;
+use App\Models\SaleTicketEntry;
+use App\Services\Authorization\AuthorizationService;
 use App\Utils\UrlUtils;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class EventOwnershipTest extends TestCase
@@ -17,6 +25,83 @@ class EventOwnershipTest extends TestCase
     {
         parent::setUp();
         $this->withoutMiddleware();
+    }
+
+    public function test_real_api_middleware_preserves_event_level_rights_without_global_admin()
+    {
+        $this->withMiddleware();
+        Notification::fake();
+        $viewerRole = SystemRole::where('slug', 'viewer')->sole();
+        $users = collect(range(1, 4))->map(function () use ($viewerRole) {
+            $user = User::factory()->create(['api_key' => Str::random(40)]);
+            $user->systemRoles()->sync([$viewerRole->id]);
+            app(AuthorizationService::class)->forgetUserPermissions($user);
+            return $user;
+        });
+        [$owner, $collaborator, $follower, $outsider] = $users->all();
+        $role = Role::factory()->ofType('curator')->create();
+        $role->members()->attach($owner, ['level' => 'owner']);
+        $role->members()->attach($collaborator, ['level' => 'admin']);
+        $role->followers()->attach($follower, ['level' => 'follower']);
+        $event = Event::factory()->create([
+            'user_id' => $owner->id,
+            'creator_role_id' => $role->id,
+            'event_url' => 'https://example.test/event',
+            'timezone' => 'UTC',
+        ]);
+        $event->roles()->attach($role, ['is_accepted' => true]);
+        $eventId = UrlUtils::encodeId($event->id);
+        $ticket = Ticket::factory()->create(['event_id' => $event->id]);
+        $sale = Sale::factory()->create(['event_id' => $event->id, 'event_date' => now('UTC')->toDateString()]);
+        $saleTicket = SaleTicket::factory()->create(['sale_id' => $sale->id, 'ticket_id' => $ticket->id]);
+
+        foreach ([$owner, $collaborator] as $user) {
+            $this->assertFalse($user->isAdmin());
+            $this->withHeader('X-API-Key', $user->api_key)
+                ->getJson('/api/events')->assertOk()->assertJsonPath('data.0.id', $eventId)
+                ->assertJsonPath('data.0.permissions.can_edit', true)
+                ->assertJsonPath('data.0.permissions.can_scan', true)
+                ->assertJsonPath('data.0.permissions.can_transfer_owner', $user->id === $owner->id);
+            $edit = $this->patchJson('/api/events/' . $eventId, [
+                'name' => 'Event-level edit',
+                'event_url' => 'https://example.test/event',
+            ]);
+            $this->assertSame(200, $edit->status(), $edit->getContent());
+            $clone = $this->postJson('/api/events/' . $eventId . '/clone')->assertCreated();
+            $this->deleteJson('/api/events/' . $clone->json('data.id'))->assertOk();
+            $entry = SaleTicketEntry::factory()->create(['sale_ticket_id' => $saleTicket->id]);
+            $this->postJson('/api/tickets/scan', [
+                'code' => $entry->secret,
+                'event_id' => $eventId,
+            ])->assertCreated();
+        }
+
+        $this->postJson('/api/events/' . $eventId . '/owner', [
+            'owner_id' => UrlUtils::encodeId($collaborator->id),
+        ])->assertForbidden();
+
+        foreach ([$follower, $outsider] as $user) {
+            $this->withHeader('X-API-Key', $user->api_key)->getJson('/api/events')
+                ->assertOk()->assertJsonCount(0, 'data');
+            $this->patchJson('/api/events/' . $eventId, ['name' => 'Denied'])->assertForbidden();
+            $this->postJson('/api/events/' . $eventId . '/clone')->assertForbidden();
+            $this->postJson('/api/events/' . $eventId . '/owner', [
+                'owner_id' => UrlUtils::encodeId($collaborator->id),
+            ])->assertForbidden();
+            $this->deleteJson('/api/events/' . $eventId)->assertForbidden();
+            $entry = SaleTicketEntry::factory()->create(['sale_ticket_id' => $saleTicket->id]);
+            $this->postJson('/api/tickets/scan', ['code' => $entry->secret])->assertForbidden();
+            $this->assertNull($entry->fresh()->scanned_at);
+        }
+
+        $this->withHeader('X-API-Key', $owner->api_key)
+            ->postJson('/api/events/' . $eventId . '/owner', [
+                'owner_id' => UrlUtils::encodeId($collaborator->id),
+            ])->assertOk();
+        $this->assertSame($collaborator->id, $event->fresh()->user_id);
+        $this->postJson('/api/events/' . $eventId . '/owner', [
+            'owner_id' => UrlUtils::encodeId($owner->id),
+        ])->assertForbidden();
     }
 
     public function test_owner_and_admin_collaborator_can_edit_but_follower_cannot()

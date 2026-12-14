@@ -259,7 +259,7 @@ class ApiTicketController extends Controller
             // Auth: must be able to manage event
             $user = $request->user();
             // If a user is present, ensure they can manage the event; otherwise allow anonymous scanning
-            if ($user && ! $user->canEditEvent($sale->event)) {
+            if ($user && ! $user->canScanEvent($sale->event)) {
                 Log::info('scan_by_code: unauthorized_entry', ['sale_id' => $sale->id, 'user_id' => $user ? $user->id : null]);
                 return response()->json(['error' => 'You are not authorized to scan this ticket'], 403);
             }
@@ -336,7 +336,7 @@ class ApiTicketController extends Controller
         }
 
         $user = $request->user();
-        if ($user && ! $user->canEditEvent($sale->event)) {
+        if ($user && ! $user->canScanEvent($sale->event)) {
             Log::info('scan_by_code: unauthorized_sale', ['sale_id' => $sale->id]);
             return response()->json(['error' => 'You are not authorized to scan this ticket'], 403);
         }

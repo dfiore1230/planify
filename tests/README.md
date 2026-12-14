@@ -22,6 +22,8 @@ These execute the inline calendar formatters across browser timezones, including
 - Authentication: sign up, login/logout, password reset flow.
 - User management: admin-only creation and access gating for the settings area.
 - RBAC core: authorization caching and scoped resource visibility for venues/talent.
+- Event access: real-middleware owner/collaborator actions, ownership transfer, scanner assignment/revocation, denied edits and exports, inactive accounts, and system-administrator overrides.
+- Tickets: event-local occurrence inventory and scan dates, delivery/cancellation lifecycle, and bulk-use dialog form structure.
 
 ## Notes and caveats
 - Each test refreshes the database to avoid cross-test coupling.

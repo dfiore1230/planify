@@ -18,6 +18,7 @@ class AuthorizationSeeder extends Seeder
             'users.manage' => 'Invite and manage users',
             'resources.manage' => 'Create and update venues, talent, and curators within scope',
             'resources.view' => 'View venues, talent, and curators within scope',
+            'tickets.scan' => 'Scan tickets for assigned events',
         ];
 
         $permissions = collect($permissionDefinitions)->map(function ($description, $key) {
@@ -31,6 +32,7 @@ class AuthorizationSeeder extends Seeder
             'superadmin' => 'Super Admin',
             'admin' => 'Admin',
             'viewer' => 'Viewer',
+            'scanner' => 'Scanner',
         ];
 
         $roleModels = collect($roles)->map(function ($name, $slug) {
@@ -46,6 +48,7 @@ class AuthorizationSeeder extends Seeder
             'superadmin' => $allPermissionKeys,
             'admin' => ['resources.manage', 'resources.view'],
             'viewer' => ['resources.view'],
+            'scanner' => ['tickets.scan'],
         ];
 
         /** @var AuthorizationService $authorization */

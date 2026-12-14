@@ -377,6 +377,15 @@ class User extends Authenticatable implements MustVerifyEmail, CanResetPasswordC
         return false;
     }
 
+    public function canScanEvent(Event $event): bool
+    {
+        return $this->isActive() && (
+            $this->canEditEvent($event)
+            || $this->isAdmin()
+            || ($this->hasPermission('tickets.scan') && $event->scanners()->whereKey($this->id)->exists())
+        );
+    }
+
     public function getProfileImageUrlAttribute($value)
     {
         if ($this->relationLoaded('profileImage') || $this->profile_image_id) {

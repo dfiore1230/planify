@@ -74,6 +74,14 @@
                     </a>
                 </li>
 
+                @if (auth()->user()->hasPermission('tickets.scan'))
+                <li>
+                    <a href="{{ route('ticket.scan') }}" class="{{ $navLinkBase }} {{ request()->routeIs('ticket.scan') ? $navLinkActive : $navLinkDefault }}">
+                        <span class="sidebar-item-label">{{ __('messages.scan_ticket') }}</span>
+                    </a>
+                </li>
+                @endif
+
                 @if (auth()->user()->isAdmin())
                 <li>
                     <a href="{{ route('email.index') }}"
