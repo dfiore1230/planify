@@ -63,7 +63,13 @@ jobs:
         with:
           php-version: '8.3'
           extensions: mbstring, intl, pdo, sqlite
-          tools: composer, npm
+          tools: composer
+
+      - name: Set up Node
+        if: inputs.build_zip == true
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
 
       - name: Determine release version
         id: version
@@ -145,8 +151,11 @@ jobs:
 
       - name: Build assets (zip build)
         if: inputs.build_zip == true
+        timeout-minutes: 20
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: |
-          npm install
+          timeout 15m npm ci --no-audit --no-fund --foreground-scripts --fetch-timeout=120000 --fetch-retries=2
           npm run build
 
           mkdir -p public/build/img

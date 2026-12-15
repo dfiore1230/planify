@@ -1,13 +1,14 @@
 # =========================
 # Stage: assets (node build)
 # =========================
-FROM node:20-alpine AS assets
+FROM --platform=$BUILDPLATFORM node:20-alpine AS assets
 WORKDIR /var/www/html
+ENV PUPPETEER_SKIP_DOWNLOAD=true
 COPY package.json package-lock.json ./
+RUN timeout 15m npm ci --no-audit --no-fund --foreground-scripts --fetch-timeout=120000 --fetch-retries=2
 COPY postcss.config.js tailwind.config.js vite.config.js ./
 COPY resources ./resources
 COPY public ./public
-RUN npm install --no-audit --no-fund
 RUN npm run build
 
 # =========================

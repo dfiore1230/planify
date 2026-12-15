@@ -8,6 +8,10 @@ To produce both the Docker image and the archive required by the web updater, ru
 
 Docker-only builds do not create an updater release. The previous `20261211-02b` archive was packaged from a different revision than its release tag; do not treat it as a verified release.
 
+Release assets use Node 20 and `npm ci` with the committed lockfile. Docker builds the architecture-independent frontend once on the builder's native platform, sharing its output across AMD64 and ARM64 images. Dependency installation is cached separately from application resources.
+
+Release builds set `PUPPETEER_SKIP_DOWNLOAD=true`: Chromium is not needed to compile frontend assets. Puppeteer browser downloads remain available to screenshot/test workflows. Install scripts stay enabled for dependencies such as esbuild, with foreground output and a 15-minute install limit so a stalled install fails visibly instead of consuming the six-hour job limit.
+
 On `testevents.fior.es`, use Compose without a source/build fallback:
 
 ```bash
