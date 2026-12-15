@@ -87,5 +87,42 @@ final class HTTPClientAuthHeaderTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
     }
+
+    @MainActor
+    func testMobileSessionTakesPrecedenceAndUnauthorizedClearsIt() async throws {
+        let client = makeClient()
+        let instance = makeInstance()
+        APIKeyStore.shared.save(apiKey: "legacy-key", for: instance)
+        AuthTokenStore.shared.save(session: AuthSession(token: "pm_device", expiryDate: nil), for: instance)
+        defer {
+            APIKeyStore.shared.clear(for: instance)
+            AuthTokenStore.shared.clearSession(for: instance)
+        }
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer pm_device")
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-API-Key"))
+            return (401, Data(), [:])
+        }
+        do {
+            let _: EchoDTO = try await client.request("auth/me", instance: instance)
+            XCTFail("Expected unauthorized")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .unauthorized)
+        }
+        XCTAssertNil(AuthTokenStore.shared.session(for: instance))
+    }
+
+    func testSignInBootstrapDoesNotSendExistingCredentials() async throws {
+        let client = makeClient()
+        let instance = makeInstance()
+        APIKeyStore.shared.save(apiKey: "legacy-key", for: instance)
+        defer { APIKeyStore.shared.clear(for: instance) }
+        MockURLProtocol.handler = { request in
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-API-Key"))
+            return (200, try JSONEncoder().encode(EchoDTO(ok: true)), ["Content-Type": "application/json"])
+        }
+        let _: EchoDTO = try await client.request("auth/mobile/start", method: .post, instance: instance)
+    }
 }
 #endif

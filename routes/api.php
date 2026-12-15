@@ -11,7 +11,12 @@ use App\Http\Controllers\Api\ApiEmailListController;
 use App\Http\Controllers\Api\ApiBackupController;
 use App\Http\Middleware\ApiAuthentication;
 
+Route::post('/auth/mobile/start', [\App\Http\Controllers\Api\MobileAuthController::class, 'start'])->middleware('throttle:10,1');
+Route::post('/auth/mobile/exchange', [\App\Http\Controllers\Api\MobileAuthController::class, 'exchange'])->middleware('throttle:30,1');
+
 Route::middleware([ApiAuthentication::class])->group(function () {
+    Route::get('/auth/me', [\App\Http\Controllers\Api\MobileAuthController::class, 'me']);
+    Route::post('/auth/logout', [\App\Http\Controllers\Api\MobileAuthController::class, 'logout']);
     Route::get('/schedules', [ApiScheduleController::class, 'index'])->middleware('ability:resources.view');
     //Route::post('/schedules', [ApiScheduleController::class, 'store']);
     //Route::put('/schedules/{schedule_id}', [ApiScheduleController::class, 'update']);

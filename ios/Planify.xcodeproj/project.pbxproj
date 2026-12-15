@@ -41,7 +41,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				APIKeyStoreTests.swift,
-				HTTPClientAuthHeaderTests.swift,
 			);
 			target = 9D4890AE2EE5DEB1009F8E07 /* Planify */;
 		};
@@ -49,7 +48,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				APIKeyStoreTests.swift,
-				HTTPClientAuthHeaderTests.swift,
 			);
 			target = 9D6495442EE71925001D2712 /* PlanifyTests */;
 		};

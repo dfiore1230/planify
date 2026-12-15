@@ -9,6 +9,7 @@ import Security
 struct AuthSession: Codable, Equatable {
     let token: String
     let expiryDate: Date?
+    var email: String? = nil
 }
 
 final class AuthTokenStore: ObservableObject {
@@ -36,6 +37,18 @@ final class AuthTokenStore: ObservableObject {
 
     func save(session: AuthSession, for instance: InstanceProfile) {
         sessions[identifier(for: instance)] = session
+    }
+
+    func saveSecurely(session: AuthSession, for instance: InstanceProfile) throws {
+        save(session: session, for: instance)
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(Self.readKeychainQuery as CFDictionary, &item)
+        guard status == errSecSuccess, let data = item as? Data,
+              Self.decode(data)[identifier(for: instance)] == session else {
+            clearSession(for: instance)
+            throw NSError(domain: "Planify.Keychain", code: Int(status),
+                          userInfo: [NSLocalizedDescriptionKey: "Could not securely save sign-in. Please try again."])
+        }
     }
 
     func clearSession(for instance: InstanceProfile) {

@@ -49,6 +49,11 @@ Confirm ticket scan responses use `already_used`, `wrong_event`, and `individual
 
 ## iOS build
 
+For account sign-in on iOS, deploy the matching server migrations
+first and follow [Mobile account sign-in](mobile-authentication.md). Generic OIDC,
+Google, and Apple each require provider-console configuration and server secrets
+before their buttons appear.
+
 A signed archive and App Store export IPA were created locally:
 
 ```text

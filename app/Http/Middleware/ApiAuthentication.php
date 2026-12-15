@@ -7,11 +7,34 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 
 class ApiAuthentication
 {
     public function handle(Request $request, Closure $next)
     {
+        if (str_starts_with($request->bearerToken() ?? '', 'pm_')) {
+            $limitKey = 'mobile-api:'.$request->ip();
+            if (RateLimiter::tooManyAttempts($limitKey, 60)) {
+                return response()->json(['error' => 'Rate limit exceeded'], 429);
+            }
+            RateLimiter::hit($limitKey, 60);
+            $token = DB::table('mobile_tokens')
+                ->where('token_hash', hash('sha256', $request->bearerToken()))
+                ->where('expires_at', '>', now())->first();
+            $user = $token ? User::find($token->user_id) : null;
+            if (! $user || ! hash_equals($token->credential_version, hash('sha256', $user->getAuthPassword()))) {
+                return response()->json(['error' => 'Sign-in expired. Please sign in again.'], 401);
+            }
+            if (! $user->isActive()) {
+                return response()->json(['error' => 'Account is inactive. Please sign in with an active account.'], 401);
+            }
+            auth()->setUser($user);
+            $request->attributes->set('mobile_token_id', $token->id);
+
+            return $next($request);
+        }
         // Support X-API-Key header as well as Bearer tokens in Authorization header
         $apiKey = $request->header('X-API-Key') ?? $request->bearerToken();
         $clientIp = $request->ip();
@@ -63,7 +86,7 @@ class ApiAuthentication
         // Increment rate limit counter
         Cache::put($rateLimitKey, $attempts + 1, now()->addMinute());
 
-        auth()->login($user);
+        auth()->setUser($user);
         
         return $next($request);
     }

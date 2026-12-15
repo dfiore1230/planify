@@ -1,26 +1,103 @@
 import Foundation
 import Security
+import CryptoKit
+import SwiftUI
 
 // DebugLogger mirrors output to the Xcode console even when stdout/stderr
 // are not presented as a TTY (e.g., when running under the debugger).
 // Using it here keeps keychain diagnostics visible during debugging sessions.
 
-/// API-key based authentication service.
-///
-/// This service replaces username/password login flows. Clients should:
-/// 1) Discover `apiBase` from `/.well-known/planify.json` and store it in `InstanceProfile.baseURL`.
-/// 2) Persist an API key provided by the user (Settings → Integrations & API in the web UI).
-/// 3) Send the API key on every request using the `X-API-Key` header.
-///
-/// Expected server errors:
-/// - 401 Unauthorized: missing/invalid X-API-Key
-/// - 423 Locked: key temporarily blocked after repeated failures
-/// - 429 Too Many Requests: IP-level rate limiting
+/// Browser-based account sign-in, with legacy API-key support.
 struct AuthService {
     let httpClient: HTTPClientProtocol
 
     init(httpClient: HTTPClientProtocol) {
         self.httpClient = httpClient
+    }
+
+    struct BrowserSignIn: Decodable {
+        let id: String
+        let authorizationUrl: URL
+        let expiresIn: Int
+    }
+
+    private struct StartBody: Encodable {
+        let challenge: String
+        let deviceName = "Planify for iOS"
+    }
+
+    private struct ExchangeBody: Encodable {
+        let id: String
+        let verifier: String
+    }
+
+    private struct TokenResponse: Decodable {
+        struct Account: Decodable { let email: String }
+        let token: String
+        let expiresAt: String
+        let user: Account
+    }
+
+    func beginSignIn(instance: InstanceProfile) async throws -> (BrowserSignIn, String) {
+        guard instance.baseURL.scheme == "https" else {
+            throw APIError.serverError(statusCode: 0, message: "Sign-in requires an HTTPS server.")
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            throw APIError.unknown
+        }
+        let verifier = Data(bytes).base64URLEncoded
+        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URLEncoded
+        let flow: BrowserSignIn = try await httpClient.request(
+            "auth/mobile/start", method: .post, query: nil,
+            body: StartBody(challenge: challenge), instance: instance)
+        guard flow.authorizationUrl.scheme == "https",
+              flow.authorizationUrl.host == instance.baseURL.host,
+              flow.authorizationUrl.port == instance.baseURL.port else {
+            throw APIError.serverError(statusCode: 0, message: "Server returned an unsafe sign-in URL.")
+        }
+        return (flow, verifier)
+    }
+
+    func finishSignIn(flow: BrowserSignIn, verifier: String, instance: InstanceProfile) async throws {
+        let deadline = Date().addingTimeInterval(TimeInterval(min(flow.expiresIn, 600)))
+        while Date() < deadline {
+            try Task.checkCancellation()
+            let (data, response) = try await httpClient.requestRaw(
+                "auth/mobile/exchange", method: .post, query: nil,
+                body: ExchangeBody(id: flow.id, verifier: verifier), instance: instance, additionalHeaders: nil)
+            if response.statusCode == 202 {
+                try await Task.sleep(nanoseconds: 3_000_000_000)
+                continue
+            }
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            let result = try decoder.decode(TokenResponse.self, from: data)
+            guard let expiry = ISO8601DateFormatter().date(from: result.expiresAt),
+                  expiry > Date(), result.token.hasPrefix("pm_") else {
+                throw APIError.serverError(statusCode: 0, message: "Server returned an invalid session.")
+            }
+            try await MainActor.run {
+                try Task.checkCancellation()
+                try AuthTokenStore.shared.saveSecurely(session: AuthSession(
+                    token: result.token, expiryDate: expiry, email: result.user.email), for: instance)
+                APIKeyStore.shared.clear(for: instance)
+            }
+            return
+        }
+        throw APIError.serverError(statusCode: 401, message: "Sign-in expired. Please try again.")
+    }
+
+    func signOut(instance: InstanceProfile) async throws {
+        do {
+            try await httpClient.requestVoid("auth/logout", method: .post, query: nil, body: nil, instance: instance)
+        } catch APIError.unauthorized {
+            // An expired or already revoked session needs only local cleanup.
+        }
+        await MainActor.run {
+            AuthTokenStore.shared.clearSession(for: instance)
+            APIKeyStore.shared.clear(for: instance)
+        }
     }
 
     // MARK: - API Key Session
@@ -75,7 +152,9 @@ struct AuthService {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-        if let key = APIKeyStore.shared.load(for: instance) {
+        if let token = AuthTokenStore.shared.validSession(for: instance)?.token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else if let key = APIKeyStore.shared.load(for: instance) {
             request.setValue(key, forHTTPHeaderField: "X-API-Key")
         }
 
@@ -106,6 +185,70 @@ struct AuthService {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(T.self, from: data)
+    }
+}
+
+private extension Data {
+    var base64URLEncoded: String {
+        base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+struct MobileSignInSection: View {
+    let instance: InstanceProfile
+    @Environment(\.httpClient) private var httpClient
+    @Environment(\.openURL) private var openURL
+    @ObservedObject private var tokens = AuthTokenStore.shared
+    @State private var task: Task<Void, Never>?
+    @State private var message: String?
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let session = tokens.validSession(for: instance) {
+                Text(session.email ?? "Signed in")
+                Button("Sign Out / Switch Account") {
+                    run { try await AuthService(httpClient: httpClient).signOut(instance: instance) }
+                }
+                .disabled(busy)
+            } else {
+                Text("Sign in with your Planify account, single sign-on, Google, or Apple when enabled on this server.")
+                    .font(.footnote)
+                Button(busy ? "Waiting for browser sign-in..." : "Sign In") {
+                    run {
+                        let service = AuthService(httpClient: httpClient)
+                        let (flow, verifier) = try await service.beginSignIn(instance: instance)
+                        let opened = await withCheckedContinuation { continuation in
+                            openURL(flow.authorizationUrl) { continuation.resume(returning: $0) }
+                        }
+                        guard opened else {
+                            throw APIError.serverError(statusCode: 0, message: "Could not open browser sign-in.")
+                        }
+                        try await service.finishSignIn(flow: flow, verifier: verifier, instance: instance)
+                    }
+                }
+                .disabled(busy)
+                if busy {
+                    Text("Complete sign-in in your browser, then return here.")
+                    Button("Cancel") { task?.cancel() }
+                }
+            }
+            if let message { Text(message).foregroundColor(.red) }
+        }
+        .onDisappear { task?.cancel() }
+        .onChange(of: instance.id) { _ in task?.cancel(); message = nil }
+    }
+
+    private func run(_ operation: @escaping @MainActor () async throws -> Void) {
+        busy = true
+        message = nil
+        task = Task { @MainActor in
+            defer { busy = false }
+            do { try await operation() }
+            catch is CancellationError { }
+            catch { message = error.localizedDescription }
+        }
     }
 }
 

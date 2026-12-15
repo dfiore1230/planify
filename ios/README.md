@@ -8,7 +8,7 @@ A native iOS application for managing Planify instances, providing full administ
 
 ### Currently Implemented
 - ✅ **Multi-Instance Management**: Connect to multiple Planify backends
-- ✅ **API Key Authentication**: Secure API key-based authentication per instance
+- ✅ **Account Authentication**: Browser sign-in with email/password, generic OIDC, Google, or Apple; legacy API keys remain an advanced option
 - ✅ **Instance Discovery**: Auto-discovery via `.well-known/planify.json`
 - ✅ **Dynamic Branding**: Per-instance theming with colors, logos, and styling
 - ✅ **Event CRUD**: Create, read, update, and delete events with full metadata
@@ -47,9 +47,19 @@ A native iOS application for managing Planify instances, providing full administ
 
 ## Getting Started
 
-### 1. Backend Setup: Creating an API Key
+### 1. Sign in with your account
 
-The Planify iOS app uses **API key authentication** instead of username/password login. You must create an API key from your Planify backend before connecting the app.
+Add your HTTPS Planify server, select **Sign In**, complete authentication in the
+browser, and return to the app. Use **Settings > Account > Sign Out / Switch Account**
+to change users. Server-side roles and event assignments determine access.
+
+See [Mobile account sign-in](../docs/mobile-authentication.md) for deployment,
+generic OIDC, Google, Apple, and device-session configuration.
+
+### Legacy API-key setup (advanced)
+
+Existing API keys remain supported for older servers and advanced integrations.
+The instructions below describe that legacy option, not the normal sign-in flow.
 
 #### Creating an API Key (Backend Instructions)
 

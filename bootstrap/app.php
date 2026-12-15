@@ -43,6 +43,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: [
             'stripe/webhook',
             'invoiceninja/webhook/*',
+            'mobile/callback/apple',
         ]);
         
         $middleware->append(SecurityHeaders::class);

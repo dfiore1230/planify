@@ -236,7 +236,12 @@ final class HTTPClient: HTTPClientProtocol {
         request.setValue("no-cache", forHTTPHeaderField: "Pragma")
 
         // Inject API key header from APIKeyStore
-        if let apiKey = APIKeyStore.shared.load(for: instance) {
+        let mobileToken = await MainActor.run { AuthTokenStore.shared.session(for: instance)?.token }
+        if path.hasPrefix("auth/mobile/") {
+            // Authorization bootstrap must not inherit another account's credentials.
+        } else if let token = mobileToken {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else if let apiKey = APIKeyStore.shared.load(for: instance) {
             request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
             DebugLogger.network("Auth header: X-API-Key: <redacted>")
         } else {
@@ -283,6 +288,13 @@ final class HTTPClient: HTTPClientProtocol {
         case 200..<300:
             return (data, httpResponse)
         case 401:
+            if mobileToken != nil && !path.hasPrefix("auth/mobile/") {
+                await MainActor.run {
+                    if AuthTokenStore.shared.session(for: instance)?.token == mobileToken {
+                        AuthTokenStore.shared.clearSession(for: instance)
+                    }
+                }
+            }
             DebugLogger.error("HTTPClient: unauthorized response (401)")
             throw APIError.unauthorized
         case 403:

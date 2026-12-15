@@ -77,6 +77,14 @@ Route::get('/storage/{path}', PublicStorageController::class)
 
 require __DIR__ . '/auth.php';
 
+Route::middleware('throttle:30,1')->group(function () {
+    Route::get('/mobile/authorize/{id}', [\App\Http\Controllers\Auth\MobileAuthorizationController::class, 'show'])->name('mobile.authorize');
+    Route::post('/mobile/authorize/{id}', [\App\Http\Controllers\Auth\MobileAuthorizationController::class, 'approve'])->name('mobile.approve');
+    Route::get('/mobile/authorize/{id}/{provider}', [\App\Http\Controllers\Auth\MobileAuthorizationController::class, 'redirect'])->name('mobile.provider');
+    Route::get('/mobile/callback/{provider}', [\App\Http\Controllers\Auth\MobileAuthorizationController::class, 'callback'])->name('mobile.callback');
+    Route::post('/mobile/callback/apple', [\App\Http\Controllers\Auth\MobileAuthorizationController::class, 'applePost']);
+});
+
 Route::get('/sitemap.xml', [HomeController::class, 'sitemap'])->name('sitemap');
 Route::get('/unsubscribe', [RoleController::class, 'showUnsubscribe'])->name('role.show_unsubscribe');
 Route::post('/unsubscribe', [RoleController::class, 'unsubscribe'])

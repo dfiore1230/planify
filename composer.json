@@ -8,6 +8,7 @@
     "require": {
         "php": "^8.2",
         "ext-gd": "*",
+        "firebase/php-jwt": "^7.0",
         "codedge/laravel-selfupdater": "^3.9",
         "endroid/qr-code": "^5.0",
         "ezyang/htmlpurifier": "^4.17",

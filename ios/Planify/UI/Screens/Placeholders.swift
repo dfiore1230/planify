@@ -7,6 +7,7 @@ struct InstanceOnboardingPlaceholder: View {
 
     @State private var urlString: String = ""
     @State private var apiKey: String = ""
+    @State private var useAPIKey = false
     @State private var isConnecting: Bool = false
     @State private var errorMessage: String?
     @State private var showingError: Bool = false
@@ -31,6 +32,8 @@ struct InstanceOnboardingPlaceholder: View {
                         .focused($urlFieldFocused)
 
                     VStack(alignment: .leading, spacing: 12) {
+                        Toggle("Advanced: use an API key", isOn: $useAPIKey)
+                        if useAPIKey {
                         Text("Enter API Key")
                             .font(.headline)
 
@@ -39,6 +42,9 @@ struct InstanceOnboardingPlaceholder: View {
                             .padding()
                             .background(Color(.secondarySystemBackground))
                             .cornerRadius(8)
+                        } else {
+                            Text("Connect your server, then sign in using your account in Settings.")
+                        }
                     }
 
                     Button(action: addInstance) {
@@ -57,7 +63,7 @@ struct InstanceOnboardingPlaceholder: View {
                             }
                     }
                     .accessibilityIdentifier("ConnectServerButton")
-                    .disabled(urlString.isEmpty || apiKey.isEmpty || isConnecting)
+                    .disabled(urlString.isEmpty || (useAPIKey && apiKey.isEmpty) || isConnecting)
 
                     Spacer()
                 }
@@ -127,7 +133,9 @@ struct InstanceOnboardingPlaceholder: View {
                     theme: themeDTO
                 )
 
-                authService.save(apiKey: apiKey, for: profile)
+                if useAPIKey {
+                    authService.save(apiKey: apiKey, for: profile)
+                }
 
                 await MainActor.run {
                     instanceStore.addInstance(profile)
@@ -587,7 +595,11 @@ struct SettingsView: View {
                         LabeledContent("Auth Method", value: instance.authMethod.rawValue)
                     }
 
-                    Section("API Key") {
+                    Section("Account") {
+                        MobileSignInSection(instance: instance)
+                    }
+
+                    Section("Advanced: API Key") {
                         SecureField("API Key", text: $apiKey)
                             .textInputAutocapitalization(.never)
                     }
@@ -715,6 +727,7 @@ struct SettingsView: View {
         }
         
         let authService = AuthService(httpClient: httpClient)
+        AuthTokenStore.shared.clearSession(for: targetInstance)
         authService.save(apiKey: apiKey, for: targetInstance)
         
         if normalizedAPI != instance.baseURL {
