@@ -233,7 +233,7 @@ class UserManagementController extends Controller
     protected function availableRoles()
     {
         return SystemRole::query()
-            ->whereIn('slug', ['superadmin', 'admin', 'viewer'])
+            ->whereIn('slug', ['superadmin', 'admin', 'viewer', 'scanner'])
             ->orderBy('name')
             ->get();
     }

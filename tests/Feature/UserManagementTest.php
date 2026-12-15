@@ -88,4 +88,47 @@ class UserManagementTest extends TestCase
 
         $response->assertForbidden();
     }
+
+    public function test_manager_can_select_and_persist_scanner_role_in_user_forms(): void
+    {
+        $admin = $this->createManagerWithPermission();
+        $managedUser = User::factory()->create();
+        $scannerRole = SystemRole::where('slug', 'scanner')->sole();
+        $this->actingAs($admin);
+
+        foreach ([
+            route('settings.users.create'),
+            route('settings.users.edit', $managedUser),
+        ] as $url) {
+            $response = $this->get($url)->assertOk();
+            $document = new \DOMDocument();
+            $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+            $checkboxes = (new \DOMXPath($document))->query(
+                '//input[@type="checkbox" and @name="roles[]" and @value="' . $scannerRole->id . '"]'
+            );
+            $this->assertSame(1, $checkboxes->length);
+        }
+
+        $this->patch(route('settings.users.update', $managedUser), [
+            'name' => $managedUser->name,
+            'email' => $managedUser->email,
+            'password_mode' => 'defer',
+            'timezone' => 'UTC',
+            'language_code' => 'en',
+            'status' => 'active',
+            'roles' => [$scannerRole->id],
+            'venue_scope' => 'selected',
+            'curator_scope' => 'selected',
+            'talent_scope' => 'selected',
+        ])->assertRedirect(route('settings.users.index'))->assertSessionHasNoErrors();
+
+        $this->assertTrue($managedUser->fresh()->hasPermission('tickets.scan'));
+        $this->assertFalse($managedUser->fresh()->isAdmin());
+        $response = $this->get(route('settings.users.edit', $managedUser))->assertOk();
+        $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $checked = (new \DOMXPath($document))->query(
+            '//input[@name="roles[]" and @value="' . $scannerRole->id . '" and @checked]'
+        );
+        $this->assertSame(1, $checked->length);
+    }
 }
