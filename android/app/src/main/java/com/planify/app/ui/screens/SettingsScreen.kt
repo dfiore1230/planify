@@ -1,6 +1,9 @@
 package com.planify.app.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,9 +49,9 @@ fun SettingsScreen(navController: NavController) {
         apiKey = activeInstance?.let { apiKeyStore.load(it) } ?: ""
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Servers", style = MaterialTheme.typography.titleLarge)
-        LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
             items(instances) { instance ->
                 Column(
                     modifier = Modifier
@@ -76,7 +79,8 @@ fun SettingsScreen(navController: NavController) {
 
         Divider(modifier = Modifier.padding(vertical = 12.dp))
 
-        Text("API Key", style = MaterialTheme.typography.titleMedium)
+        activeInstance?.let { AccountSignIn(it) }
+        Text("Advanced: API Key", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("API Key") }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {

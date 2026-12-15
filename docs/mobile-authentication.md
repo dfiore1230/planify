@@ -1,12 +1,12 @@
 # Mobile account sign-in
 
-iOS uses browser-based sign-in. Add an HTTPS Planify server,
+iOS and Android use browser-based sign-in. Add an HTTPS Planify server,
 choose **Sign In**, finish in the system browser, and return to the app. No password
 or provider secret is stored by either app. Existing API-key connections continue
 to work under the advanced settings.
 
 The browser offers email/password and whichever providers the server has configured:
-generic OpenID Connect, Google, and Apple. Android support is deferred.
+generic OpenID Connect, Google, and Apple.
 Provider configuration is server-side; no native callback URL scheme is required.
 
 ## Server setup
@@ -81,7 +81,7 @@ is not required.
 - Requests expire after ten minutes. Browser approval displays the device name.
   SSO also requires explicit confirmation of the resulting account.
 - Tokens are single-device, stored hashed on the server, expire after 30 days,
-  and are held in iOS Keychain.
+  and are held in iOS Keychain or Android encrypted storage.
 - Sign Out revokes only the current device token, not browser sessions, other
   devices, or API keys. Password changes invalidate device tokens.
 - Inactive/deleted users and current role/event permissions are checked on API
@@ -89,12 +89,15 @@ is not required.
   during sign-out are shown rather than claiming successful server revocation.
 - Signing in or out resets mobile navigation/data to avoid showing another
   account's cached event or purchaser data.
+- Mobile navigation refreshes effective permissions on sign-in and resume. If
+  permissions cannot be loaded, restricted controls stay hidden and Retry is
+  shown. Older servers must be updated to supply permissions from `/api/auth/me`.
 - The flow does not change the existing administrator browser login.
 
 ## Validation before rollout
 
 Run the mobile authentication/provider and event-scanner PHP tests and iOS auth
-header/storage tests. On the test server, verify
+header/storage tests and Android unit tests. On the test server, verify
 each configured provider with real credentials,
 email/password, cancellation, timeout, relaunch persistence, account switching,
 logout/revocation, and Scanner-only access. Provider-console setup and real

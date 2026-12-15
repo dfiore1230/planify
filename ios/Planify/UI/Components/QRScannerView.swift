@@ -55,9 +55,10 @@ struct QRScannerView: View {
                     scanner.scannedCode = nil
                 }
             }
-            // UITest hook: when running with --uitesting, expose a hidden button
+            // UITest hook: when running with --uitesting, expose a button
             // that will inject the scan code from the launch environment.
-            .overlay(alignment: .bottomLeading) {
+            .overlay {
+                #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--uitesting") {
                     Button(action: {
                         if let code = ProcessInfo.processInfo.environment["UITEST_SCAN_CODE"] {
@@ -66,10 +67,11 @@ struct QRScannerView: View {
                             }
                         }
                     }) {
-                        Color.clear.frame(width: 44, height: 44)
+                        Text("Inject test scan")
                     }
                     .accessibilityIdentifier("UITestInjectScanButton")
                 }
+                #endif
             }
         }
     }
@@ -155,6 +157,13 @@ class QRScanner: NSObject, ObservableObject {
     }
     
     private func setupCamera() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--uitesting"),
+           ProcessInfo.processInfo.environment["UITEST_ACCOUNT"] != nil,
+           ProcessInfo.processInfo.environment["UITEST_SCAN_CODE"] != nil {
+            return
+        }
+        #endif
         // Request camera permission
         let status = AVCaptureDevice.authorizationStatus(for: .video)
 

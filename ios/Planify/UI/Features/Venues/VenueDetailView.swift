@@ -14,9 +14,11 @@ struct VenueDetailView: View {
     
     private let onSave: ((VenueDetail) -> Void)?
     private let onDelete: ((VenueDetail) -> Void)?
+    private let canManageResources: Bool
     
-    init(venue: VenueDetail, onSave: ((VenueDetail) -> Void)? = nil, onDelete: ((VenueDetail) -> Void)? = nil) {
+    init(venue: VenueDetail, canManageResources: Bool = false, onSave: ((VenueDetail) -> Void)? = nil, onDelete: ((VenueDetail) -> Void)? = nil) {
         _venue = State(initialValue: venue)
+        self.canManageResources = canManageResources
         self.onSave = onSave
         self.onDelete = onDelete
     }
@@ -260,6 +262,7 @@ struct VenueDetailView: View {
                         }
                     }
                     
+                    if canManageResources {
                     Section("Actions") {
                         Button(role: .destructive) {
                             showingDeleteConfirm = true
@@ -273,6 +276,7 @@ struct VenueDetailView: View {
                                 .font(.footnote)
                                 .foregroundColor(.red)
                         }
+                        }
                     }
                 }
             }
@@ -281,8 +285,10 @@ struct VenueDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
+                if canManageResources {
                 Button("Edit") {
                     isEditing = true
+                }
                 }
             }
         }

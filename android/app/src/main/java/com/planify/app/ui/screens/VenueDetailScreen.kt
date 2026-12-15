@@ -27,7 +27,7 @@ import com.planify.app.LocalRepositories
 import com.planify.app.data.model.VenueDetail
 
 @Composable
-fun VenueDetailScreen(navController: NavController, venueId: Int) {
+fun VenueDetailScreen(navController: NavController, venueId: Int, canManageResources: Boolean = false) {
     val instanceStore = LocalInstanceStore.current
     val repositories = LocalRepositories.current
     val instance = instanceStore.activeInstance()
@@ -65,10 +65,12 @@ fun VenueDetailScreen(navController: NavController, venueId: Int) {
             Text(venueValue.name, style = MaterialTheme.typography.headlineSmall)
             Text(venueValue.displayAddress, modifier = Modifier.padding(top = 8.dp))
 
+            if (canManageResources) {
             Row(modifier = Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { navController.navigate("venues/edit/${venueValue.id}") }) {
                     Icon(Icons.Filled.Edit, contentDescription = "Edit")
                     Text("Edit", modifier = Modifier.padding(start = 8.dp))
+                }
                 }
             }
         }

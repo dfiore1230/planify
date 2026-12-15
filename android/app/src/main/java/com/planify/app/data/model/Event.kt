@@ -42,7 +42,10 @@ data class Event(
     val attendeesVisible: Boolean? = null,
     val rawStartsAtString: String? = null,
     val rawEndsAtString: String? = null,
-    val rawTimezoneIdentifier: String? = null
+    val rawTimezoneIdentifier: String? = null,
+    val canEdit: Boolean = false,
+    val canClone: Boolean = false,
+    val canScan: Boolean = false
 ) {
     val venueDisplayDescription: String
         get() = when {

@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct TicketListView: View {
+    var canManageResources = false
+    var canScan = false
     @EnvironmentObject var instanceStore: InstanceStore
     @Environment(\.httpClient) private var httpClient
     @Environment(\.theme) private var theme
@@ -85,11 +87,13 @@ struct TicketListView: View {
                         ProgressView()
                     } else {
                         HStack {
+                            if canScan {
                             Button(action: { showingScanner = true }) {
                                 Image(systemName: "qrcode.viewfinder")
                             }
                             .padding(.trailing, 8)
                             .accessibilityIdentifier("TicketsScanButton")
+                            }
 
                         Menu {
                             Picker("Sort By", selection: $sortBy) {
@@ -187,7 +191,7 @@ struct TicketListView: View {
     @ViewBuilder
     private func ticketRowWithActions(_ ticket: TicketSale) -> some View {
         NavigationLink {
-            TicketDetailView(ticket: ticket, onUpdate: { Task { await searchTickets() } })
+            TicketDetailView(canManageResources: canManageResources, ticket: ticket, onUpdate: { Task { await searchTickets() } })
                 .environmentObject(instanceStore)
                 .environment(\.httpClient, httpClient)
                 .environment(\.theme, theme)
@@ -195,6 +199,7 @@ struct TicketListView: View {
             TicketRow(ticket: ticket)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if canManageResources {
             Button(role: .destructive) {
                 ticketToDelete = ticket
                 showingDeleteAlert = true
@@ -222,8 +227,10 @@ struct TicketListView: View {
                 Label("Paid", systemImage: "checkmark.circle")
             }
             .tint(.green)
+            }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            if canManageResources {
             Button {
                 Task { await markAsUnused(ticket) }
             } label: {
@@ -244,8 +251,10 @@ struct TicketListView: View {
                 Label("Cancel", systemImage: "xmark")
             }
             .tint(.red)
+            }
         }
         .contextMenu {
+            if canManageResources {
             Section("Payment Status") {
                 Button {
                     Task { await markAsPaid(ticket) }
@@ -293,6 +302,7 @@ struct TicketListView: View {
                 showingDeleteAlert = true
             } label: {
                 Label("Delete", systemImage: "trash")
+            }
             }
         }
     }

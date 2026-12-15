@@ -27,7 +27,7 @@ import com.planify.app.data.model.TicketSale
 import kotlinx.coroutines.launch
 
 @Composable
-fun TicketDetailScreen(navController: NavController, ticketId: Int) {
+fun TicketDetailScreen(navController: NavController, ticketId: Int, canManageResources: Boolean = false) {
     val instanceStore = LocalInstanceStore.current
     val repositories = LocalRepositories.current
     val instance = instanceStore.activeInstance()
@@ -75,6 +75,7 @@ fun TicketDetailScreen(navController: NavController, ticketId: Int) {
             Text("${saleValue.name} (${saleValue.displayStatus})", style = MaterialTheme.typography.headlineSmall)
             Text(saleValue.email, modifier = Modifier.padding(top = 8.dp))
 
+            if (canManageResources) {
             Row(modifier = Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { scope.launch { repositories.ticketRepository.markAsPaid(ticketId, instance); reload() } }) { Text("Mark Paid") }
                 Button(onClick = { scope.launch { repositories.ticketRepository.markAsUnpaid(ticketId, instance); reload() } }) { Text("Mark Unpaid") }
@@ -103,6 +104,7 @@ fun TicketDetailScreen(navController: NavController, ticketId: Int) {
                     reload()
                 }
             }, modifier = Modifier.padding(top = 8.dp)) { Text("Save Note") }
+            }
         }
     }
 }

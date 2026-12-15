@@ -2,6 +2,7 @@ import SwiftUI
 import CoreImage.CIFilterBuiltins
 
 struct TicketDetailView: View {
+    var canManageResources = false
     @EnvironmentObject var instanceStore: InstanceStore
     @Environment(\.httpClient) private var httpClient
     @Environment(\.dismiss) private var dismiss
@@ -59,6 +60,7 @@ struct TicketDetailView: View {
                     }
                 }
                 
+                if canManageResources {
                 Section("Payment Actions") {
                     Button {
                         Task { await markAsPaid() }
@@ -114,6 +116,7 @@ struct TicketDetailView: View {
                     .disabled(isLoading)
                 }
                 
+                }
                 if let errorMessage = errorMessage {
                     Section {
                         Text(errorMessage)

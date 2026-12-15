@@ -34,7 +34,7 @@ import com.planify.app.data.model.Event
 import com.planify.app.util.DateFormatters
 
 @Composable
-fun EventsListScreen(navController: NavController) {
+fun EventsListScreen(navController: NavController, canManageResources: Boolean = false) {
     val instanceStore = LocalInstanceStore.current
     val repositories = LocalRepositories.current
     val appSettings = LocalAppSettings.current
@@ -59,7 +59,7 @@ fun EventsListScreen(navController: NavController) {
 
     Scaffold(
         floatingActionButton = {
-            if (instance != null) {
+            if (instance != null && canManageResources) {
                 FloatingActionButton(onClick = { navController.navigate("events/new") }) {
                     Icon(Icons.Filled.Add, contentDescription = "Add")
                 }

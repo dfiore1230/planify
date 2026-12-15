@@ -25,10 +25,19 @@ final class InstanceStore: ObservableObject {
 
     private let storageKey = "instances_v1"
     private let activeKey = "activeInstance_v1"
+    private var persistenceEnabled = true
 
     init() {
         load()
     }
+
+    #if DEBUG
+    init(uiTestInstance: InstanceProfile) {
+        persistenceEnabled = false
+        instances = [uiTestInstance]
+        activeInstanceID = uiTestInstance.id
+    }
+    #endif
 
     var activeInstance: InstanceProfile? {
         guard let id = activeInstanceID else { return nil }
@@ -144,6 +153,7 @@ final class InstanceStore: ObservableObject {
     }
 
     private func persist() {
+        guard persistenceEnabled else { return }
         let defaults = UserDefaults.standard
         do {
             let data = try JSONEncoder().encode(instances)

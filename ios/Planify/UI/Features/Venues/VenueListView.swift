@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct VenueListView: View {
+    var canManageResources = false
     @EnvironmentObject var instanceStore: InstanceStore
     @Environment(\.httpClient) private var httpClient
     @Environment(\.theme) private var theme
@@ -18,7 +19,7 @@ struct VenueListView: View {
             Group {
                 if let instance = instanceStore.activeInstance {
                     content(for: instance)
-                } else {
+                } else if canManageResources {
                     missingInstanceView
                 }
             }
@@ -86,7 +87,7 @@ struct VenueListView: View {
             
             ForEach(venues) { venue in
                 NavigationLink {
-                    VenueDetailView(venue: venue, onSave: { updated in
+                    VenueDetailView(venue: venue, canManageResources: canManageResources, onSave: { updated in
                         if let index = venues.firstIndex(where: { $0.id == updated.id }) {
                             venues[index] = updated
                         }
@@ -101,6 +102,7 @@ struct VenueListView: View {
                         .environmentObject(instanceStore)
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if canManageResources {
                     Button(role: .destructive) {
                         venueToDelete = venue
                         showingDeleteAlert = true
@@ -114,8 +116,10 @@ struct VenueListView: View {
                         Label("Edit", systemImage: "pencil")
                     }
                     .tint(.blue)
+                    }
                 }
                 .contextMenu {
+                    if canManageResources {
                     Button {
                         venueToEdit = venue
                     } label: {
@@ -127,6 +131,7 @@ struct VenueListView: View {
                         showingDeleteAlert = true
                     } label: {
                         Label("Delete", systemImage: "trash")
+                    }
                     }
                 }
             }

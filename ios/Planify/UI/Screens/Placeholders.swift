@@ -229,6 +229,7 @@ struct InstanceOnboardingPlaceholder: View {
 }
 
 struct EventsListView: View {
+    var canManageResources = false
     @EnvironmentObject var instanceStore: InstanceStore
     @EnvironmentObject var appSettings: AppSettings
     @Environment(\.httpClient) private var httpClient
@@ -252,7 +253,7 @@ struct EventsListView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if viewModel.isLoading {
                         ProgressView()
-                    } else {
+                    } else if canManageResources {
                         Button(action: {
                             showingNewEvent = true
                         }) {
@@ -327,6 +328,7 @@ struct EventsListView: View {
                 } label: {
                     EventRow(event: event)
                 }
+                .deleteDisabled(!event.canDelete)
             }
             .onDelete { offsets in
                 Task { await viewModel.remove(at: offsets) }
@@ -349,6 +351,7 @@ struct EventsListView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("No events yet")
                 .font(.headline)
+            if canManageResources {
             Text("Create your first event to start scheduling for \(instance.displayName).")
                 .foregroundColor(.secondary)
             Button(action: {
@@ -358,6 +361,7 @@ struct EventsListView: View {
                 Label("Create event", systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)

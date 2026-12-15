@@ -1,7 +1,6 @@
 package com.planify.app.data.network
 
 import com.planify.app.data.model.InstanceProfile
-import com.planify.app.data.storage.ApiKeyStore
 import com.planify.app.util.DebugLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +17,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.net.URLEncoder
 
-class HttpClient(private val apiKeyStore: ApiKeyStore) {
+interface RequestCredentials {
+    fun load(instance: InstanceProfile): String?
+    fun session(instance: InstanceProfile): MobileSession?
+    fun clearSession(instance: InstanceProfile)
+}
+
+class HttpClient(
+    private val apiKeyStore: RequestCredentials,
+    private val client: OkHttpClient = OkHttpClient.Builder().build(),
+    private val networkLog: (String) -> Unit = DebugLogger::network
+) {
     @PublishedApi
     internal val json = Json {
         ignoreUnknownKeys = true
@@ -27,8 +36,6 @@ class HttpClient(private val apiKeyStore: ApiKeyStore) {
         explicitNulls = false
         coerceInputValues = true
     }
-
-    private val client = OkHttpClient.Builder().build()
 
     suspend inline fun <reified T> request(
         path: String,
@@ -83,8 +90,13 @@ class HttpClient(private val apiKeyStore: ApiKeyStore) {
             requestBuilder.addHeader("Cache-Control", "no-cache, no-store, must-revalidate")
             requestBuilder.addHeader("Pragma", "no-cache")
 
+            val session = apiKeyStore.session(instance)
             val apiKey = apiKeyStore.load(instance)
-            if (apiKey != null) {
+            if (path.startsWith("auth/mobile/")) {
+                // Bootstrap must not inherit another account's credentials.
+            } else if (session != null) {
+                requestBuilder.addHeader("Authorization", "Bearer ${session.token}")
+            } else if (apiKey != null) {
                 requestBuilder.addHeader("X-API-Key", apiKey)
             }
 
@@ -105,17 +117,26 @@ class HttpClient(private val apiKeyStore: ApiKeyStore) {
                 }
             }
 
-            requestBuilder.method(method.value, requestBody)
+            val bodyOrEmpty = requestBody ?: if (method in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH)) {
+                "{}".toRequestBody("application/json".toMediaType())
+            } else null
+            requestBuilder.method(method.value, bodyOrEmpty)
             val request = requestBuilder.build()
 
-            DebugLogger.network("HTTP ➡️ ${method.value} ${sanitizedRequestPath(request.url.encodedPath)}")
+            networkLog("HTTP ➡️ ${method.value} ${sanitizedRequestPath(request.url.encodedPath)}")
 
             val response = client.newCall(request).execute()
             val bytes = response.body?.bytes() ?: ByteArray(0)
 
             when (response.code) {
                 in 200..299 -> Unit
-                401 -> throw ApiError.Unauthorized
+                401 -> {
+                    if (session != null && !path.startsWith("auth/mobile/")
+                        && apiKeyStore.session(instance)?.token == session.token) {
+                        apiKeyStore.clearSession(instance)
+                    }
+                    throw ApiError.Unauthorized
+                }
                 403 -> throw ApiError.Forbidden
                 429 -> {
                     val retryAfter = response.header("Retry-After")?.toDoubleOrNull()

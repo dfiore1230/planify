@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import Security
 import CryptoKit
 import SwiftUI
@@ -265,9 +266,10 @@ private extension URL {
 
 // MARK: - APIKeyStore (singleton)
 /// A Keychain-backed store for API keys.
-final class APIKeyStore {
+final class APIKeyStore: ObservableObject {
     static let shared = APIKeyStore()
     private init() {}
+    @Published private(set) var revision = 0
 
     // In-memory cache for quick access; source of truth is Keychain
     private var cache: [String: String] = [:]
@@ -302,6 +304,7 @@ final class APIKeyStore {
         if status != errSecSuccess {
             DebugLogger.error("APIKeyStore: keychain save error: \(status)")
         }
+        revision += 1
     }
 
     /// Load an API key for an instance.
@@ -344,6 +347,7 @@ final class APIKeyStore {
         if status != errSecSuccess && status != errSecItemNotFound {
             DebugLogger.error("APIKeyStore: keychain delete error: \(status)")
         }
+        revision += 1
     }
 
     private func storageKey(for instance: InstanceProfile) -> String {

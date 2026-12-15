@@ -51,6 +51,29 @@ final class HTTPClientAuthHeaderTests: XCTestCase {
 
     private struct EchoDTO: Codable, Equatable { let ok: Bool }
 
+    func testAccountPermissionsDecodeAndMissingPermissionsFailClosed() async throws {
+        let client = makeClient()
+        let instance = makeInstance()
+        MockURLProtocol.handler = { _ in
+            let json = #"{"permissions":{"resources_view":false,"resources_manage":false,"tickets_scan":true}}"#
+            return (200, Data(json.utf8), ["Content-Type": "application/json"])
+        }
+        let response: MobileAccountResponse = try await client.request("auth/me", method: .get, query: nil, body: nil, instance: instance)
+        XCTAssertFalse(response.permissions.resourcesView)
+        XCTAssertFalse(response.permissions.resourcesManage)
+        XCTAssertTrue(response.permissions.ticketsScan)
+
+        MockURLProtocol.handler = { _ in
+            (200, Data(#"{"user":{"name":"Old server"}}"#.utf8), ["Content-Type": "application/json"])
+        }
+        do {
+            let _: MobileAccountResponse = try await client.request("auth/me", method: .get, query: nil, body: nil, instance: instance)
+            XCTFail("Missing permissions must fail")
+        } catch is APIError {
+            // Older servers cannot safely determine navigation permissions.
+        }
+    }
+
     func testSendsAPIKeyHeader() async throws {
         let client = makeClient()
         let instance = makeInstance()

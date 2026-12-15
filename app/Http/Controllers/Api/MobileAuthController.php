@@ -71,7 +71,15 @@ class MobileAuthController extends Controller
 
     public function me(Request $request)
     {
-        return response()->json(['user' => $this->userData($request->user())])
+        $user = $request->user();
+        return response()->json([
+            'user' => $this->userData($user),
+            'permissions' => [
+                'resources_view' => $user->hasPermission('resources.view'),
+                'resources_manage' => $user->hasPermission('resources.manage'),
+                'tickets_scan' => $user->hasPermission('tickets.scan'),
+            ],
+        ])
             ->header('Cache-Control', 'no-store');
     }
 

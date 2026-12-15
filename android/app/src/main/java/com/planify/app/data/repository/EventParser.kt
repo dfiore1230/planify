@@ -98,7 +98,10 @@ object EventParser {
             attendeesVisible = attendeesVisible,
             rawStartsAtString = rawStarts,
             rawEndsAtString = rawEnds,
-            rawTimezoneIdentifier = timezone
+            rawTimezoneIdentifier = timezone,
+            canEdit = obj.objectOrNull("permissions")?.boolean("can_edit") == true,
+            canClone = obj.objectOrNull("permissions")?.boolean("can_clone") == true,
+            canScan = obj.objectOrNull("permissions")?.boolean("can_scan") == true
         )
     }
 

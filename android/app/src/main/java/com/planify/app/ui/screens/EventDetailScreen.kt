@@ -78,19 +78,25 @@ fun EventDetailScreen(navController: NavController, eventId: String) {
             eventValue.description?.let { Text(it, modifier = Modifier.padding(top = 8.dp)) }
 
             Row(modifier = Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (eventValue.canClone) {
                 Button(
                     onClick = { showCloneConfirm = true },
                     enabled = !isCloning
                 ) {
                     Text(if (isCloning) "Cloning..." else "Clone")
                 }
+                }
+                if (eventValue.canEdit) {
                 Button(onClick = { navController.navigate("events/edit/${eventValue.id}") }) {
                     Icon(Icons.Filled.Edit, contentDescription = "Edit")
                     Text("Edit", modifier = Modifier.padding(start = 8.dp))
                 }
+                }
+                if (eventValue.canScan) {
                 Button(onClick = { navController.navigate("scanner/${eventValue.id}") }) {
                     Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan")
                     Text("Scan", modifier = Modifier.padding(start = 8.dp))
+                }
                 }
             }
         }

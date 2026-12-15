@@ -2,6 +2,14 @@
     $schedules = isset($schedules) ? $schedules : collect();
     $venues = isset($venues) ? $venues : collect();
     $curators = isset($curators) ? $curators : collect();
+    $navUser = auth()->user();
+    $canViewAllResources = $navUser->hasSystemRoleSlug('superadmin')
+        || ($navUser->hasSystemRoleSlug('admin') && $navUser->hasPermission('resources.manage'))
+        || ($navUser->hasSystemRoleSlug('viewer') && $navUser->hasPermission('resources.view'));
+    $memberResourceTypes = $navUser->roles()->wherePivot('level', '!=', 'follower')
+        ->whereIn('roles.type', ['venue', 'curator', 'talent'])->pluck('roles.type')->all();
+    $canViewSales = $navUser->hasPermission('orders.view')
+        || \App\Models\Event::where('user_id', $navUser->id)->exists();
 
     $scheduleRoutes = ['role.pages'];
     $scheduleRoutes = array_values(array_filter($scheduleRoutes, function ($routeName) {
@@ -95,6 +103,7 @@
                 </li>
                 @endif
 
+                @if ($canViewAllResources || count($memberResourceTypes))
                 <li>
                     <a href="{{ route('role.pages') }}"
                         class="{{ $navLinkBase }} font-semibold {{ $schedulesActive ? $navLinkActive : $navLinkDefault }}">
@@ -105,7 +114,9 @@
                         <span class="sidebar-item-label">{{ __('messages.schedules') }}</span>
                     </a>
                 </li>
+                @endif
 
+                @if ($canViewAllResources || in_array('venue', $memberResourceTypes, true))
                 <li data-collapse-container class="space-y-1" data-collapse-state="{{ $venuesSectionOpen ? 'open' : 'closed' }}">
                     <div class="flex items-center gap-x-2">
                         <a href="{{ route('role.venues') }}"
@@ -158,7 +169,9 @@
                         </ul>
                     @endif
                 </li>
+                @endif
 
+                @if ($canViewAllResources || in_array('curator', $memberResourceTypes, true))
                 <li data-collapse-container class="space-y-1" data-collapse-state="{{ $curatorsSectionOpen ? 'open' : 'closed' }}">
                     <div class="flex items-center gap-x-2">
                         <a href="{{ route('role.curators') }}"
@@ -210,7 +223,9 @@
                         </ul>
                     @endif
                 </li>
+                @endif
 
+                @if ($canViewAllResources || in_array('talent', $memberResourceTypes, true))
                 <li data-collapse-container class="space-y-1" data-collapse-state="{{ $talentSectionOpen ? 'open' : 'closed' }}">
                     <div class="flex items-center gap-x-2">
                         <a href="{{ route('role.talent') }}"
@@ -262,8 +277,9 @@
                         </ul>
                     @endif
                 </li>
+                @endif
 
-                @if (\Illuminate\Support\Facades\Route::has('role.contacts'))
+                @if (($canViewAllResources || count($memberResourceTypes)) && \Illuminate\Support\Facades\Route::has('role.contacts'))
                     <li>
                         <a href="{{ route('role.contacts') }}"
                             class="{{ $navLinkBase }} font-medium {{ request()->routeIs('role.contacts') ? $navLinkActive : $navLinkDefault }}">
@@ -289,6 +305,7 @@
                 </li>
                 @endif
 
+                @if ($canViewSales)
                 <li>
                     <a href="{{ route('sales') }}"
                         class="{{ $navLinkBase }} font-semibold {{ request()->is('sales') ? $navLinkActive : $navLinkDefault }}">
@@ -299,7 +316,9 @@
                         <span class="sidebar-item-label">{{ __('messages.sales') }}</span>
                     </a>
                 </li>
+                @endif
 
+                @if ($navUser->hasPermission('resources.view'))
                 <li>
                     <a href="{{ route('media.index') }}"
                         class="{{ $navLinkBase }} font-semibold {{ request()->routeIs('media.*') ? $navLinkActive : $navLinkDefault }}">
@@ -312,6 +331,7 @@
                         <span class="sidebar-item-label">{{ __('Media library') }}</span>
                     </a>
                 </li>
+                @endif
 
                 @if (config('app.hosted') && auth()->user()->isAdmin())
                 <li>

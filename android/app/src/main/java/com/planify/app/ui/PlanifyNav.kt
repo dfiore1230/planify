@@ -14,6 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -24,6 +28,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.planify.app.LocalInstanceStore
+import com.planify.app.LocalApiKeyStore
+import com.planify.app.LocalHttpClient
+import com.planify.app.data.network.MobileAccountResponse
+import com.planify.app.data.network.MobilePermissions
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
+import androidx.compose.ui.unit.dp
 import com.planify.app.ui.screens.*
 
 sealed class TabDestination(val route: String, val label: String, val icon: ImageVector) {
@@ -36,12 +53,46 @@ sealed class TabDestination(val route: String, val label: String, val icon: Imag
 @Composable
 fun PlanifyNav() {
     val navController = rememberNavController()
-    val tabs = remember { listOf(TabDestination.Events, TabDestination.Venues, TabDestination.Tickets, TabDestination.Settings) }
-
     val instanceStore = LocalInstanceStore.current
+    val activeId by instanceStore.activeInstanceId.collectAsState()
+    val instances by instanceStore.instances.collectAsState()
     val active = instanceStore.activeInstance()
-
-    LaunchedEffect(active?.id) {
+    val credentials = LocalApiKeyStore.current
+    val revision by credentials.sessionRevision.collectAsState()
+    val http = LocalHttpClient.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var resumeCount by remember { mutableIntStateOf(0) }
+    var retryCount by remember { mutableIntStateOf(0) }
+    var permissions by remember(active?.id, revision) { mutableStateOf<MobilePermissions?>(null) }
+    var permissionError by remember(active?.id, revision) { mutableStateOf<String?>(null) }
+    val signedIn = active != null && (credentials.session(active) != null || credentials.load(active) != null)
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeCount++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(active?.id, revision, resumeCount, retryCount) {
+        permissions = null
+        permissionError = null
+        if (active != null && signedIn) {
+            try {
+                permissions = http.request<MobileAccountResponse>("auth/me", instance = active).permissions
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                permissionError = e.message ?: "Unknown error"
+            }
+        }
+    }
+    val tabs = listOfNotNull(
+        TabDestination.Events,
+        TabDestination.Venues.takeIf { permissions?.resources_view == true },
+        TabDestination.Tickets.takeIf { permissions?.resources_view == true },
+        TabDestination.Settings
+    )
+    LaunchedEffect(active?.id, revision) {
         val target = if (active != null) TabDestination.Events.route else "onboarding"
         navController.navigate(target) {
             popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
@@ -49,8 +100,16 @@ fun PlanifyNav() {
     }
 
     Scaffold(
+        topBar = {
+            permissionError?.let { message ->
+                Column {
+                    Text("Unable to load permissions: $message")
+                    Button(onClick = { retryCount++ }) { Text("Retry") }
+                }
+            }
+        },
         bottomBar = {
-            if (active != null) {
+            if (signedIn) {
                 BottomNavBar(navController, tabs)
             }
         }
@@ -61,32 +120,47 @@ fun PlanifyNav() {
             modifier = Modifier.padding(padding)
         ) {
             composable("onboarding") { InstanceOnboardingScreen(onAddServer = { navController.navigate("settings/add-server") }) }
-            composable(TabDestination.Events.route) { EventsListScreen(navController) }
+            composable(TabDestination.Events.route) {
+                if (active != null && credentials.session(active) == null && credentials.load(active) == null) {
+                    Column(Modifier.fillMaxSize().padding(24.dp)) {
+                        AccountSignIn(active)
+                        Button(onClick = { navController.navigate("settings") }) { Text("Server Settings") }
+                    }
+                } else {
+                    EventsListScreen(navController, permissions?.resources_manage == true)
+                }
+            }
             composable("events/detail/{eventId}") { backStack ->
                 val eventId = backStack.arguments?.getString("eventId") ?: ""
                 EventDetailScreen(navController, eventId)
             }
-            composable("events/new") { EventFormScreen(navController, null) }
+            composable("events/new") {
+                if (permissions?.resources_manage == true) EventFormScreen(navController, null)
+            }
             composable("events/edit/{eventId}") { backStack ->
                 val eventId = backStack.arguments?.getString("eventId") ?: ""
                 EventFormScreen(navController, eventId)
             }
 
-            composable(TabDestination.Venues.route) { VenueListScreen(navController) }
+            composable(TabDestination.Venues.route) {
+                if (permissions?.resources_view == true) VenueListScreen(navController, permissions?.resources_manage == true)
+            }
             composable("venues/detail/{venueId}") { backStack ->
                 val id = backStack.arguments?.getString("venueId") ?: "0"
-                VenueDetailScreen(navController, id.toInt())
+                if (permissions?.resources_view == true) VenueDetailScreen(navController, id.toInt(), permissions?.resources_manage == true)
             }
-            composable("venues/new") { VenueFormScreen(navController, null) }
+            composable("venues/new") {
+                if (permissions?.resources_manage == true) VenueFormScreen(navController, null)
+            }
             composable("venues/edit/{venueId}") { backStack ->
                 val id = backStack.arguments?.getString("venueId") ?: "0"
-                VenueFormScreen(navController, id.toInt())
+                if (permissions?.resources_manage == true) VenueFormScreen(navController, id.toInt())
             }
 
-            composable(TabDestination.Tickets.route) { TicketListScreen(navController) }
+            composable(TabDestination.Tickets.route) { if (permissions?.resources_view == true) TicketListScreen(navController) }
             composable("tickets/detail/{ticketId}") { backStack ->
                 val id = backStack.arguments?.getString("ticketId") ?: "0"
-                TicketDetailScreen(navController, id.toInt())
+                if (permissions?.resources_view == true) TicketDetailScreen(navController, id.toInt(), permissions?.resources_manage == true)
             }
 
             composable(TabDestination.Settings.route) { SettingsScreen(navController) }

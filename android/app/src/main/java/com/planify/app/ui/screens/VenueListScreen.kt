@@ -31,7 +31,7 @@ import com.planify.app.LocalRepositories
 import com.planify.app.data.model.VenueDetail
 
 @Composable
-fun VenueListScreen(navController: NavController) {
+fun VenueListScreen(navController: NavController, canManageResources: Boolean = false) {
     val instanceStore = LocalInstanceStore.current
     val repositories = LocalRepositories.current
     val instance = instanceStore.activeInstance()
@@ -55,7 +55,7 @@ fun VenueListScreen(navController: NavController) {
 
     Scaffold(
         floatingActionButton = {
-            if (instance != null) {
+            if (instance != null && canManageResources) {
                 FloatingActionButton(onClick = { navController.navigate("venues/new") }) {
                     Icon(Icons.Filled.Add, contentDescription = "Add")
                 }

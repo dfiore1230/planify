@@ -106,12 +106,33 @@ class MobileAuthenticationTest extends TestCase
         Event::factory()->create(['user_id' => $owner->id]);
         $event->scanners()->attach($scanner);
         $token = $this->login($scanner);
+        $this->withToken($token)->getJson('/api/auth/me')->assertOk()
+            ->assertJsonPath('permissions.resources_view', false)
+            ->assertJsonPath('permissions.resources_manage', false)
+            ->assertJsonPath('permissions.tickets_scan', true);
         $this->withToken($token)->getJson('/api/events')->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.permissions.can_scan', true)
             ->assertJsonPath('data.0.permissions.can_edit', false);
         $this->withToken($token)->getJson('/api/tickets')->assertForbidden();
         $event->scanners()->detach($scanner);
         $this->withToken($token)->getJson('/api/events')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_permissions_follow_current_role_for_api_keys()
+    {
+        $user = User::factory()->create(['api_key' => Str::random(40)]);
+        $this->withHeader('X-API-Key', $user->api_key);
+        $user->systemRoles()->sync([SystemRole::where('slug', 'viewer')->sole()->id]);
+        app(AuthorizationService::class)->forgetUserPermissions($user);
+        $this->getJson('/api/auth/me')->assertOk()
+            ->assertJsonPath('permissions.resources_view', true)
+            ->assertJsonPath('permissions.resources_manage', false);
+
+        $user->systemRoles()->sync([SystemRole::where('slug', 'admin')->sole()->id]);
+        app(AuthorizationService::class)->forgetUserPermissions($user);
+        $this->getJson('/api/auth/me')->assertOk()
+            ->assertJsonPath('permissions.resources_view', true)
+            ->assertJsonPath('permissions.resources_manage', true);
     }
 
     public function test_oidc_state_is_required_and_only_configured_providers_are_offered()

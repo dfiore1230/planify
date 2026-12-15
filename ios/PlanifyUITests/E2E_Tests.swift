@@ -7,6 +7,43 @@ final class E2E_Tests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments += ["--uitesting"]
+        app.launchEnvironment["UITEST_ACCOUNT"] = "manager"
+    }
+
+    func testScannerNavigationHidesManagementTabs() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "scanner"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["Events"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["No events yet"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Venues"].exists)
+        XCTAssertFalse(app.buttons["Tickets"].exists)
+        XCTAssertTrue(app.buttons["Settings"].exists)
+        XCTAssertFalse(app.buttons["Create event"].exists)
+    }
+
+    func testViewerCanBrowseButCannotScanOrManage() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "viewer"
+        app.launch()
+
+        let tickets = app.buttons["Tickets"]
+        XCTAssertTrue(tickets.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Venues"].exists)
+        tickets.tap()
+        XCTAssertTrue(app.staticTexts["No tickets found"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["TicketsScanButton"].exists)
+    }
+
+    func testPermissionFailureHidesRestrictedTabsAndOffersRetry() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "unavailable"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Tickets"].exists)
+        XCTAssertFalse(app.buttons["Venues"].exists)
+        XCTAssertTrue(app.buttons["Settings"].exists)
+        app.buttons["Retry"].tap()
+        XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 10))
     }
 
     func testScanTicketFromTicketsList() throws {

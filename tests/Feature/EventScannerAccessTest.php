@@ -142,6 +142,28 @@ class EventScannerAccessTest extends TestCase
         ]), ['scanner_ids' => [$this->scanner->id]])->assertForbidden();
     }
 
+    public function test_web_navigation_hides_unavailable_resource_sections_but_keeps_personal_tickets()
+    {
+        config(['app.hosted' => true]);
+        $this->actingAs($this->scanner)->get(route('home'))->assertOk()
+            ->assertSee(route('ticket.scan'), false)
+            ->assertSee(route('tickets'), false)
+            ->assertDontSee(route('role.venues'), false)
+            ->assertDontSee(route('role.curators'), false)
+            ->assertDontSee(route('media.index'), false)
+            ->assertDontSee(route('sales'), false);
+
+        $this->actingAs($this->owner)->get(route('home'))->assertOk()
+            ->assertSee(route('role.venues'), false)
+            ->assertSee(route('sales'), false);
+
+        $venue = Role::factory()->ofType('venue')->create();
+        $venue->members()->attach($this->scanner, ['level' => 'admin']);
+        $this->actingAs($this->scanner)->get(route('home'))->assertOk()
+            ->assertSee(route('role.venues'), false)
+            ->assertDontSee(route('role.curators'), false);
+    }
+
     public function test_only_owner_can_assign_active_scanners_and_transfer_ownership()
     {
         $collaborator = User::factory()->create();
