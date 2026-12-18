@@ -84,3 +84,7 @@ per-row relationships into memory. Reuse the same report service for web and
 mobile so filters, timezone handling, status semantics and currency grouping
 remain consistent. Add indexes only where query plans and representative data
 show they are needed.
+
+Refund queries normalize the recorded currency (falling back to the event
+currency) in a derived table before aggregation. Keep strict SQL mode enabled:
+the reporting CI job runs against MySQL and MariaDB with `ONLY_FULL_GROUP_BY`.

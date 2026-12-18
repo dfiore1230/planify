@@ -44,15 +44,18 @@ class ReportingService
             ->get()
             ->keyBy(fn ($row) => $row->currency ?: 'unknown');
 
-        $cohortRefunds = DB::table('sale_refunds')
+        $refundRows = DB::table('sale_refunds')
             ->join('sales', 'sales.id', '=', 'sale_refunds.sale_id')
             ->join('events', 'events.id', '=', 'sales.event_id')
             ->whereIn('sales.id', $eligibleSaleIds)
-            ->where('sales.created_at', '>=', $startUtc)
-            ->where('sales.created_at', '<', $endUtc)
-            ->selectRaw("UPPER(COALESCE(NULLIF(sale_refunds.currency, ''), events.ticket_currency_code, 'unknown')) AS currency")
-            ->selectRaw('SUM(sale_refunds.amount) AS amount')
-            ->groupByRaw("UPPER(COALESCE(NULLIF(sale_refunds.currency, ''), events.ticket_currency_code, 'unknown'))")
+            ->selectRaw("UPPER(COALESCE(NULLIF(sale_refunds.currency, ''), events.ticket_currency_code, 'unknown')) AS refund_currency")
+            ->addSelect('sale_refunds.amount', 'sale_refunds.refunded_at', 'sales.created_at');
+
+        $cohortRefunds = DB::query()->fromSub(clone $refundRows, 'refund_rows')
+            ->where('refund_rows.created_at', '>=', $startUtc)
+            ->where('refund_rows.created_at', '<', $endUtc)
+            ->selectRaw('refund_currency AS currency, SUM(amount) AS amount')
+            ->groupBy('refund_currency')
             ->get()
             ->keyBy('currency');
 
@@ -80,18 +83,13 @@ class ReportingService
             ->groupBy('report_day', 'events.ticket_currency_code')
             ->get();
 
-        $refundCase = $this->dateBucketCase('sale_refunds.refunded_at', $from, $to, $timezone);
-        $dailyRefunds = DB::table('sale_refunds')
-            ->join('sales', 'sales.id', '=', 'sale_refunds.sale_id')
-            ->join('events', 'events.id', '=', 'sales.event_id')
-            ->whereIn('sales.id', $eligibleSaleIds)
-            ->where('sale_refunds.refunded_at', '>=', $startUtc)
-            ->where('sale_refunds.refunded_at', '<', $endUtc)
+        $refundCase = $this->dateBucketCase('refund_rows.refunded_at', $from, $to, $timezone);
+        $dailyRefunds = DB::query()->fromSub(clone $refundRows, 'refund_rows')
+            ->where('refund_rows.refunded_at', '>=', $startUtc)
+            ->where('refund_rows.refunded_at', '<', $endUtc)
             ->selectRaw($refundCase . ' AS report_day')
-            ->selectRaw("UPPER(COALESCE(NULLIF(sale_refunds.currency, ''), events.ticket_currency_code, 'unknown')) AS currency")
-            ->selectRaw('SUM(sale_refunds.amount) AS refunded')
-            ->groupBy('report_day')
-            ->groupByRaw("UPPER(COALESCE(NULLIF(sale_refunds.currency, ''), events.ticket_currency_code, 'unknown'))")
+            ->selectRaw('refund_currency AS currency, SUM(amount) AS refunded')
+            ->groupBy('report_day', 'refund_currency')
             ->get();
 
         $dailyScans = collect();

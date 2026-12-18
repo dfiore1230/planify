@@ -252,7 +252,10 @@ class OrganizationLicensingTest extends TestCase
         $user->systemRoles()->sync([SystemRole::where('slug', 'superadmin')->sole()->id]);
         $user->unsetRelation('systemRoles');
         $this->get(route('home'))->assertOk()->assertSee('Organization licenses');
-        $this->get(route('licenses.index'))->assertOk()->assertSee((string) $role->id);
+        $this->get(route('licenses.index'))->assertOk()
+            ->assertSee((string) $role->id)
+            ->assertSee('id="desktop-sidebar"', false)
+            ->assertSee('No licenses imported yet.');
         $this->post(route('licenses.store'), ['license' => $token])
             ->assertRedirect(route('licenses.index'))->assertSessionHas('status');
         $this->assertDatabaseHas('issued_organization_licenses', ['role_id' => $role->id]);

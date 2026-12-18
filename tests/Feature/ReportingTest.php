@@ -152,6 +152,46 @@ class ReportingTest extends TestCase
         $this->assertSame(7.0, $report['currencies']['USD']['daily'][0]['refunds']);
     }
 
+    public function test_refunds_combine_normalized_and_fallback_currencies_without_losing_daily_amounts(): void
+    {
+        $eventIds = [];
+        foreach ([
+            ['USD', 'usd', '2.000'],
+            ['USD', '', '3.000'],
+            ['USD', null, '4.000'],
+            ['EUR', 'usd', '5.000'],
+            ['EUR', 'EUR', '6.000'],
+        ] as [$eventCurrency, $refundCurrency, $amount]) {
+            $event = Event::factory()->create(['ticket_currency_code' => $eventCurrency]);
+            $eventIds[] = $event->id;
+            $sale = Sale::factory()->create([
+                'event_id' => $event->id,
+                'status' => 'paid',
+                'created_at' => '2026-05-10 12:00:00',
+            ]);
+            SaleRefund::create([
+                'sale_id' => $sale->id,
+                'amount' => $amount,
+                'currency' => $refundCurrency,
+                'source' => 'manual',
+                'refunded_at' => '2026-05-11 12:00:00',
+            ]);
+        }
+
+        $report = app(ReportingService::class)->build(
+            $eventIds,
+            Carbon::parse('2026-05-10', 'UTC'),
+            Carbon::parse('2026-05-11', 'UTC'),
+            'UTC'
+        );
+
+        foreach (['USD' => 14.0, 'EUR' => 6.0] as $currency => $amount) {
+            $this->assertSame($amount, $report['currencies'][$currency]['metrics']['actual_refunds_for_order_cohort']);
+            $this->assertSame(0.0, $report['currencies'][$currency]['daily'][0]['refunds']);
+            $this->assertSame($amount, $report['currencies'][$currency]['daily'][1]['refunds']);
+        }
+    }
+
     public function test_combined_capacity_uses_shared_capacity_not_the_sum_of_ticket_types(): void
     {
         $event = Event::factory()->create([

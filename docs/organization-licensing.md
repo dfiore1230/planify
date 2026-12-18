@@ -62,6 +62,8 @@ for the old one.
 1. A signed-in, verified, active **superadmin** opens **Organization licenses**
    in Planify and uses the search to find the organization's numeric ID. The
    page also shows the installation ID.
+   The page uses the shared administration navigation and light/dark appearance,
+   with separate sections for importing, organization lookup, and license history.
 2. On the issuer machine run `python3 tools/license-issuer/issuer.py` (on Windows,
    `py tools/license-issuer/issuer.py`). Choose the private PEM and enter both IDs.
    Enter the last valid UTC date or leave it blank for a perpetual license.
