@@ -21,6 +21,151 @@
     <div class="py-6">
         <div class="space-y-6">
             <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg">
+                <div class="px-6 py-5 space-y-4" id="event-chat"
+                     data-chat-url="{{ route('event.chat.index', ['hash' => \App\Utils\UrlUtils::encodeId($event->id)]) }}"
+                     data-chat-store-url="{{ route('event.chat.store', ['hash' => \App\Utils\UrlUtils::encodeId($event->id)]) }}"
+                     data-chat-report-template="{{ route('event.chat.report', ['hash' => \App\Utils\UrlUtils::encodeId($event->id), 'message' => '__MESSAGE__']) }}"
+                     data-chat-delete-template="{{ route('event.chat.delete', ['hash' => \App\Utils\UrlUtils::encodeId($event->id), 'message' => '__MESSAGE__']) }}">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">Event Chat</h2>
+                        <span class="text-xs text-gray-500 dark:text-gray-400">Polling every 15 seconds</span>
+                    </div>
+                    <div id="event-chat-messages" class="space-y-3 max-h-96 overflow-y-auto"></div>
+                    <form id="event-chat-form" class="space-y-3">
+                        <textarea name="body" rows="3" maxlength="2000"
+                                  class="block w-full rounded-md border-gray-300 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                                  placeholder="Write a message"></textarea>
+                        <input name="image_url" type="url"
+                               class="block w-full rounded-md border-gray-300 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                               placeholder="Image URL (optional)">
+                        <button type="submit"
+                                class="inline-flex items-center rounded-md bg-[#4E81FA] px-4 py-2 text-sm font-semibold text-white">
+                            Send
+                        </button>
+                    </form>
+                </div>
+                <script>
+                    (() => {
+                        const root = document.getElementById('event-chat');
+                        if (!root) return;
+                        const list = document.getElementById('event-chat-messages');
+                        const form = document.getElementById('event-chat-form');
+                        let latestId = 0;
+
+                        const escapeHtml = (value) => {
+                            const div = document.createElement('div');
+                            div.textContent = value ?? '';
+                            return div.innerHTML;
+                        };
+
+                        const refresh = async () => {
+                            try {
+                                const response = await fetch(`${root.dataset.chatUrl}?since_id=${latestId}`, {
+                                    headers: { 'Accept': 'application/json' }
+                                });
+                                if (!response.ok) return;
+                                const payload = await response.json();
+                                latestId = payload.meta.latest_id ?? latestId;
+                                payload.data.forEach((message) => {
+                                    if (document.querySelector(`[data-chat-message="${message.id}"]`)) return;
+                                    const item = document.createElement('div');
+                                    item.dataset.chatMessage = message.id;
+                                    item.className = 'rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700';
+                                    item.innerHTML = `
+                                        <div class="font-medium">${escapeHtml(message.author.name || 'User')}</div>
+                                        ${message.body ? `<div class="mt-1">${escapeHtml(message.body)}</div>` : ''}
+                                        <div class="mt-2 flex gap-3 text-xs">
+                                            <button type="button" data-report="${message.id}" class="text-gray-600 dark:text-gray-300">Report</button>
+                                            ${message.can_delete ? `<button type="button" data-delete="${message.id}" class="text-red-600">Delete</button>` : ''}
+                                        </div>
+                                    `;
+                                    if (message.image_url) {
+                                        try {
+                                            const url = new URL(message.image_url);
+                                            if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+                                                throw new Error('Unsupported image URL');
+                                            }
+                                            const image = document.createElement('img');
+                                            image.src = url.href;
+                                            image.alt = 'Chat attachment';
+                                            image.loading = 'lazy';
+                                            image.referrerPolicy = 'no-referrer';
+                                            image.className = 'mt-2 max-h-60 max-w-full rounded-lg';
+                                            image.onerror = () => { image.replaceWith(document.createTextNode('Image could not be loaded.')); };
+                                            item.insertBefore(image, item.lastElementChild);
+                                        } catch (error) {
+                                            const failure = document.createElement('div');
+                                            failure.textContent = 'Invalid image URL.';
+                                            item.insertBefore(failure, item.lastElementChild);
+                                        }
+                                    }
+                                    list.appendChild(item);
+                                });
+                            } catch (error) {
+                                console.error(error);
+                            }
+                        };
+
+                        form.addEventListener('submit', async (event) => {
+                            event.preventDefault();
+                            const formData = new FormData(form);
+                            const response = await fetch(root.dataset.chatStoreUrl, {
+                                method: 'POST',
+                                headers: {
+                                    'Accept': 'application/json',
+                                    'Content-Type': 'application/json',
+                                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                },
+                                body: JSON.stringify({
+                                    body: formData.get('body'),
+                                    image_url: formData.get('image_url')
+                                })
+                            });
+                            if (response.ok) {
+                                form.reset();
+                                await refresh();
+                            }
+                        });
+
+                        list.addEventListener('click', async (event) => {
+                            const reportButton = event.target.closest('[data-report]');
+                            if (reportButton) {
+                                const reason = window.prompt('Reason (optional)') || '';
+                                const url = root.dataset.chatReportTemplate.replace('__MESSAGE__', reportButton.dataset.report);
+                                await fetch(url, {
+                                    method: 'POST',
+                                    headers: {
+                                        'Accept': 'application/json',
+                                        'Content-Type': 'application/json',
+                                        'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                    },
+                                    body: JSON.stringify({ reason })
+                                });
+                                return;
+                            }
+                            const deleteButton = event.target.closest('[data-delete]');
+                            if (deleteButton) {
+                                const url = root.dataset.chatDeleteTemplate.replace('__MESSAGE__', deleteButton.dataset.delete);
+                                const response = await fetch(url, {
+                                    method: 'DELETE',
+                                    headers: {
+                                        'Accept': 'application/json',
+                                        'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                    }
+                                });
+                                if (response.ok) {
+                                    document.querySelector(`[data-chat-message="${deleteButton.dataset.delete}"]`)?.remove();
+                                }
+                            }
+                        });
+
+                        refresh();
+                        window.setInterval(refresh, 15000);
+                    })();
+                </script>
+            </div>
+
+            <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg">
                 <div class="px-6 py-5">
                     <div class="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
                         <div>
@@ -378,8 +523,8 @@
                                                                         in_array($sale->status, ['cancelled', 'refunded', 'expired']) => 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
                                                                         default => 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200',
                                                                     };
-                                                                    $usageStatus = $sale->usage_status;
-                                                                    $usageClasses = $usageStatus === 'used'
+                                                                    $usageStatus = $sale->display_usage_status;
+                                                                    $usageClasses = $usageStatus !== 'unused'
                                                                         ? 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200'
                                                                         : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200';
                                                                     $entryDetails = $sale->saleTickets->flatMap(function ($saleTicket) {

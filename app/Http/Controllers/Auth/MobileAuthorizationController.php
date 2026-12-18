@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\MobileIdentityProvider;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -21,6 +22,7 @@ class MobileAuthorizationController extends Controller
         return response()->view('auth.mobile', [
             'pending' => $pending,
             'candidate' => $candidate,
+            'candidateRequiresConsent' => $candidate?->status === 'pending_registration',
             'providers' => $providers->providers(),
             'complete' => false,
         ])->header('Cache-Control', 'no-store');
@@ -30,7 +32,16 @@ class MobileAuthorizationController extends Controller
     {
         $pending = $this->pending($id);
         if ($request->boolean('use_candidate')) {
-            $user = User::find($request->session()->pull('mobile_candidate.'.$id));
+            $candidateKey = 'mobile_candidate.'.$id;
+            $user = User::find($request->session()->get($candidateKey));
+            abort_unless($user, 403, 'Sign-in candidate is no longer available.');
+            if ($user->status === 'pending_registration') {
+                $request->validate(['terms' => ['accepted']]);
+                $user->status = 'active';
+                $user->save();
+                event(new Registered($user));
+            }
+            $request->session()->forget($candidateKey);
         } else {
             $data = $request->validate(['email' => 'required|email', 'password' => 'required|string']);
             $key = 'mobile-login:'.hash('sha256', strtolower($data['email']).'|'.$request->ip());
@@ -91,11 +102,18 @@ class MobileAuthorizationController extends Controller
         }
         $data = $request->validate(['code' => 'required|string|max:4096']);
         try {
-            $user = $providers->resolve($provider, $data['code'], route('mobile.callback', ['provider' => $provider]), $flow);
+            $result = $providers->resolve(
+                $provider,
+                $data['code'],
+                route('mobile.callback', ['provider' => $provider]),
+                $flow,
+                allowSignup: true,
+                deferActivation: true
+            );
         } catch (ValidationException $exception) {
             return redirect()->route('mobile.authorize', ['id' => $flow['id']])->withErrors($exception->errors());
         }
-        $request->session()->put('mobile_candidate.'.$flow['id'], $user->id);
+        $request->session()->put('mobile_candidate.'.$flow['id'], $result->user->id);
 
         return redirect()->route('mobile.authorize', ['id' => $flow['id']]);
     }

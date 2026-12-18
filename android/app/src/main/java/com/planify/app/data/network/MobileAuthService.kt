@@ -19,7 +19,12 @@ data class MobileSession(val token: String, val expires_at: String, val user: Mo
 data class MobileAccount(val email: String, val name: String)
 
 @Serializable
-data class MobilePermissions(val resources_view: Boolean, val resources_manage: Boolean, val tickets_scan: Boolean)
+data class MobilePermissions(
+    val resources_view: Boolean,
+    val resources_manage: Boolean,
+    val tickets_scan: Boolean,
+    val reports_view: Boolean = false
+)
 
 @Serializable
 data class MobileAccountResponse(val permissions: MobilePermissions)
@@ -28,7 +33,11 @@ data class MobileAccountResponse(val permissions: MobilePermissions)
 data class BrowserSignIn(val id: String, val authorization_url: String, val expires_in: Int)
 
 @Serializable
-private data class StartSignIn(val challenge: String, val device_name: String = "Planify for Android")
+private data class StartSignIn(
+    val challenge: String,
+    val device_name: String = "Planify for Android",
+    val platform: String = "android"
+)
 
 @Serializable
 private data class ExchangeSignIn(val id: String, val verifier: String)

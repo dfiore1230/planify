@@ -23,6 +23,18 @@
                     <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg">
                         <div class="p-4 sm:p-6">
                             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Recipients</h2>
+                            @include('email.recovery-queue', ['requeueUrl' => route('event.email.requeue', ['subdomain' => $subdomain, 'hash' => \App\Utils\UrlUtils::encodeId($event->id), 'campaign' => $campaign])])
+                            @include('email.recovery-worker', ['workerStoppedUrl' => route('event.email.worker-stopped', ['subdomain' => $subdomain, 'hash' => \App\Utils\UrlUtils::encodeId($event->id), 'campaign' => $campaign])])
+                            @if ($campaign->status === \App\Models\EmailCampaign::STATUS_FAILED)
+                                <p class="mt-2 text-sm text-amber-700 dark:text-amber-400">Processing stopped. Review unknown recipients with the provider before sending again; remaining recipients may not have been attempted.</p>
+                                <x-input-error :messages="$errors->get('recovery')" class="mt-2" />
+                                @if ($canRecover)
+                                <form method="POST" action="{{ route('event.email.resume', ['subdomain' => $subdomain, 'hash' => \App\Utils\UrlUtils::encodeId($event->id), 'campaign' => $campaign]) }}" class="mt-3">
+                                    @csrf
+                                    <button type="submit" class="text-sm text-indigo-600 hover:text-indigo-800">Resume campaign</button>
+                                </form>
+                                @endif
+                            @endif
                             <div class="mt-4 overflow-x-auto">
                                 <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                                     <thead class="bg-gray-50 dark:bg-gray-900">
@@ -32,6 +44,7 @@
                                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Reason</th>
                                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Provider ID</th>
                                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Sent</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Review</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
@@ -42,10 +55,13 @@
                                                 <td class="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{{ $recipient->suppression_reason ?? '—' }}</td>
                                                 <td class="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{{ $recipient->provider_message_id ?? '—' }}</td>
                                                 <td class="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{{ $recipient->sent_at ? $recipient->sent_at->toDateTimeString() : '—' }}</td>
+                                                <td class="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
+                                                    @include('email.recovery-recipient', ['reviewUrl' => route('event.email.recipient.review', ['subdomain' => $subdomain, 'hash' => \App\Utils\UrlUtils::encodeId($event->id), 'campaign' => $campaign, 'recipient' => $recipient])])
+                                                </td>
                                             </tr>
                                         @empty
                                             <tr>
-                                                <td colspan="5" class="px-4 py-6 text-center text-sm text-gray-500">No recipients yet.</td>
+                                                <td colspan="6" class="px-4 py-6 text-center text-sm text-gray-500">No recipients yet.</td>
                                             </tr>
                                         @endforelse
                                     </tbody>

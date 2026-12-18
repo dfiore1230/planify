@@ -365,6 +365,8 @@ struct EventsListView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("EventsEmptyState")
     }
 
     private func errorRow(message: String) -> some View {
@@ -626,6 +628,17 @@ struct SettingsView: View {
                         Text("Add a server to get started.")
                             .foregroundColor(.secondary)
                     }
+                }
+
+                Section("Appearance") {
+                    Picker("Theme", selection: $appSettings.themeMode) {
+                        Text("System").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("Appearance theme")
+                    .accessibilityHint("Choose System, Light, or Dark appearance")
                 }
 
                 Section("Localization") {

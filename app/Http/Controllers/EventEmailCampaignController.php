@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\SendEmailCampaignJob;
 use App\Mail\ConfirmSubscriptionMail;
 use App\Models\EmailCampaign;
 use App\Models\EmailCampaignRecipient;
@@ -13,6 +12,8 @@ use App\Models\Event;
 use App\Models\EmailSubscription;
 use App\Models\Role;
 use App\Services\Email\EmailListService;
+use App\Services\Email\EmailCampaignRecovery;
+use App\Services\Email\EmailCampaignQueue;
 use App\Services\Email\EmailProviderInterface;
 use App\Services\Email\EmailSubscriptionService;
 use App\Utils\MarkdownUtils;
@@ -44,6 +45,10 @@ class EventEmailCampaignController extends Controller
             ->with(['lists', 'stats'])
             ->whereHas('lists', function ($query) use ($list) {
                 $query->where('email_lists.id', $list->id);
+            })
+            ->whereDoesntHave('lists', function ($query) use ($event) {
+                $query->where('type', '!=', EmailList::TYPE_EVENT)
+                    ->orWhereNull('event_id')->orWhere('event_id', '!=', $event->id);
             })
             ->latest()
             ->paginate(20);
@@ -96,7 +101,7 @@ class EventEmailCampaignController extends Controller
         ]);
     }
 
-    public function store(Request $request, string $subdomain, string $hash, EmailProviderInterface $provider, EmailListService $listService): RedirectResponse
+    public function store(Request $request, string $subdomain, string $hash, EmailProviderInterface $provider, EmailListService $listService, EmailCampaignQueue $queue): RedirectResponse
     {
         [$event, $role] = $this->resolveEvent($request, $subdomain, $hash);
 
@@ -115,6 +120,11 @@ class EventEmailCampaignController extends Controller
 
         if (! $provider->validateFromAddress($validated['from_email'])) {
             return redirect()->back()->withErrors(['from_email' => 'From address is not validated by the provider.'])->withInput();
+        }
+
+        $scheduledAt = ! empty($validated['scheduled_at']) ? \Carbon\Carbon::parse($validated['scheduled_at']) : null;
+        if ($validated['action'] === 'send') {
+            $queue->validate($scheduledAt);
         }
 
         $markdown = $validated['content_markdown'];
@@ -153,14 +163,11 @@ class EventEmailCampaignController extends Controller
         $campaign->lists()->sync([$list->id]);
 
         if ($validated['action'] === 'send') {
-            $campaign->scheduled_at = $validated['scheduled_at'] ?? null;
-            $campaign->status = $campaign->scheduled_at ? EmailCampaign::STATUS_SCHEDULED : EmailCampaign::STATUS_SENDING;
+            $campaign->scheduled_at = $scheduledAt;
+            $campaign->status = EmailCampaign::STATUS_SCHEDULED;
             $campaign->save();
 
-            $job = SendEmailCampaignJob::dispatch($campaign->id);
-            if ($campaign->scheduled_at) {
-                $job->delay($campaign->scheduled_at);
-            }
+            $queue->dispatch($campaign->id, $campaign->scheduled_at);
         }
 
         Log::info('Event email campaign saved', [
@@ -186,6 +193,7 @@ class EventEmailCampaignController extends Controller
         if (! $campaign->lists->contains('id', $list->id)) {
             abort(404);
         }
+        $this->authorizeRecoveryCampaign($campaign, $event);
 
         $recipients = EmailCampaignRecipient::query()
             ->where('campaign_id', $campaign->id)
@@ -198,7 +206,57 @@ class EventEmailCampaignController extends Controller
             'subdomain' => $subdomain,
             'campaign' => $campaign,
             'recipients' => $recipients,
+            'canRecover' => true,
         ]);
+    }
+
+    public function markWorkerStopped(Request $request, string $subdomain, string $hash, EmailCampaign $campaign, EmailCampaignRecovery $recovery): RedirectResponse
+    {
+        [$event] = $this->resolveEvent($request, $subdomain, $hash);
+        $this->authorizeRecoveryCampaign($campaign, $event);
+        $request->validate(['worker_stopped' => ['accepted']]);
+        $recovery->markWorkerStopped($campaign, $request->user());
+
+        return redirect()->route('event.email.show', compact('subdomain', 'hash', 'campaign'));
+    }
+
+    public function reviewRecipient(Request $request, string $subdomain, string $hash, EmailCampaign $campaign, EmailCampaignRecipient $recipient, EmailCampaignRecovery $recovery): RedirectResponse
+    {
+        [$event] = $this->resolveEvent($request, $subdomain, $hash);
+        $this->authorizeRecoveryCampaign($campaign, $event);
+        $data = $request->validate(['decision' => ['required', 'in:accepted,not_sent,skip']]);
+        $recovery->resolve($campaign, $recipient, $data['decision'], $request->user());
+
+        return redirect()->route('event.email.show', compact('subdomain', 'hash', 'campaign'));
+    }
+
+    public function resume(Request $request, string $subdomain, string $hash, EmailCampaign $campaign, EmailCampaignRecovery $recovery): RedirectResponse
+    {
+        [$event] = $this->resolveEvent($request, $subdomain, $hash);
+        $this->authorizeRecoveryCampaign($campaign, $event);
+        $recovery->resume($campaign, $request->user());
+
+        return redirect()->route('event.email.show', compact('subdomain', 'hash', 'campaign'));
+    }
+
+    private function authorizeRecoveryCampaign(EmailCampaign $campaign, Event $event): void
+    {
+        if (! $campaign->lists()->exists()
+            || $campaign->lists()->where(function ($query) use ($event) {
+                $query->where('type', '!=', EmailList::TYPE_EVENT)
+                    ->orWhereNull('event_id')->orWhere('event_id', '!=', $event->id);
+            })->exists()) {
+            abort(404);
+        }
+    }
+
+    public function requeue(Request $request, string $subdomain, string $hash, EmailCampaign $campaign, EmailCampaignRecovery $recovery): RedirectResponse
+    {
+        [$event] = $this->resolveEvent($request, $subdomain, $hash);
+        $this->authorizeRecoveryCampaign($campaign, $event);
+        $recovery->requeue($campaign, $request->user());
+
+        return redirect()->route('event.email.show', compact('subdomain', 'hash', 'campaign'));
     }
 
     public function updateSubscribers(
@@ -238,7 +296,7 @@ class EventEmailCampaignController extends Controller
                 ? EmailSubscription::STATUS_SUBSCRIBED
                 : EmailSubscription::STATUS_PENDING;
 
-            $subscription = $subscriptionService->upsertSubscription(
+            $subscriptionService->upsertSubscription(
                 $subscriber,
                 $list,
                 $status,
@@ -249,17 +307,25 @@ class EventEmailCampaignController extends Controller
 
             if ($status === EmailSubscription::STATUS_PENDING) {
                 try {
+                    if (config('mail.disable_delivery', false)) {
+                        throw new \RuntimeException('Email delivery is disabled.');
+                    }
                     $confirmUrl = $this->buildConfirmUrl($subscriber, $list);
                     Mail::to($subscriber->email)->send(new ConfirmSubscriptionMail($confirmUrl, $list->name));
                 } catch (\Throwable $e) {
-                    Log::warning('Event invite confirmation email skipped due to mail transport issue', [
+                    Log::warning('Event invite confirmation email failed', [
                         'email' => $subscriber->email,
                         'list_id' => $list->id,
                         'event_id' => $event->id,
                         'error' => $e->getMessage(),
                     ]);
 
-                    $subscriptionService->markSubscriptionStatus($subscription, EmailSubscription::STATUS_SUBSCRIBED, 'system');
+                    return redirect()->route('event.email.index', [
+                        'subdomain' => $subdomain,
+                        'hash' => UrlUtils::encodeId($event->id),
+                    ])->withErrors([
+                        'invite' => 'Confirmation email could not be sent. The subscription remains pending.',
+                    ]);
                 }
             }
         }

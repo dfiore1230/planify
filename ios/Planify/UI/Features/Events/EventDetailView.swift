@@ -77,6 +77,14 @@ struct EventDetailView: View {
                 }
             }
 
+            Section(header: Text("Communication")) {
+                NavigationLink {
+                    EventChatView(eventId: event.id, instance: instance)
+                } label: {
+                    Label("Event Chat", systemImage: "message")
+                }
+            }
+
             Section(header: Text("When")) {
                 HStack {
                     Label("Starts", systemImage: "clock")

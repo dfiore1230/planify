@@ -147,6 +147,11 @@ class Sale extends Model
         return $this->hasMany(SaleTicket::class);
     }
 
+    public function refunds()
+    {
+        return $this->hasMany(SaleRefund::class);
+    }
+
     public function canReceiveTicketDelivery(): bool
     {
         return $this->status === 'paid'
@@ -166,6 +171,14 @@ class Sale extends Model
     public function getUsageStatusAttribute(): string
     {
         return $this->hasBeenScanned() ? 'used' : 'unused';
+    }
+
+    public function getDisplayUsageStatusAttribute(): string
+    {
+        $this->loadMissing('saleTickets.entries');
+        $scanned = $this->saleTickets->sum(fn (SaleTicket $ticket) => $ticket->entries->whereNotNull('scanned_at')->count());
+        $quantity = $this->saleTickets->sum('quantity');
+        return $scanned === 0 ? 'unused' : ($scanned < $quantity ? 'partially_used' : 'used');
     }
 
     public function calculateTotal()

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -93,6 +94,27 @@ fun SettingsScreen(navController: NavController) {
                     apiKeyStore.clear(activeInstance)
                 }
             }) { Text("Remove") }
+        }
+
+        Divider(modifier = Modifier.padding(vertical = 12.dp))
+
+        Text("Appearance", style = MaterialTheme.typography.titleMedium)
+        val themeMode by appSettings.themeMode.collectAsState()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("system", "light", "dark").forEach { mode ->
+                Button(
+                    onClick = { appSettings.themeModeValue = mode },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        mode.replaceFirstChar { it.uppercase() } +
+                            if (themeMode == mode) " ✓" else ""
+                    )
+                }
+            }
         }
 
         Divider(modifier = Modifier.padding(vertical = 12.dp))

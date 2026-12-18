@@ -14,6 +14,7 @@ use App\Http\Controllers\ImageController;
 use App\Http\Controllers\PublicStorageController;
 use App\Http\Controllers\StripeController;
 use App\Http\Controllers\TicketController;
+use App\Http\Controllers\ReportingController;
 use App\Http\Controllers\InvoiceNinjaController;
 use App\Http\Controllers\AppController;
 use App\Http\Controllers\Api\ApiSettingsController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\BlogController;
 use App\Http\Controllers\GoogleCalendarController;
 use App\Http\Controllers\GoogleCalendarWebhookController;
 use App\Http\Controllers\UserManagementController;
+use App\Http\Controllers\Api\EventChatController;
 use Illuminate\Support\Facades\Route;
 
 if (config('app.hosted')) {
@@ -130,6 +132,8 @@ Route::get('/ticket/wallet/google/{event_id}/{secret}', [TicketController::class
 
 Route::middleware(['auth', 'verified', 'active'])->group(function ()
 {
+    Route::get('/admin/licenses', [\App\Http\Controllers\OrganizationLicenseController::class, 'index'])->name('licenses.index');
+    Route::post('/admin/licenses', [\App\Http\Controllers\OrganizationLicenseController::class, 'store'])->name('licenses.store');
     Route::get('/assets/images', [ImageController::class, 'index'])->name('images.index');
     Route::post('/assets/images', [ImageController::class, 'store'])->name('images.store');
     Route::delete('/assets/images/{image}', [ImageController::class, 'destroy'])->name('images.destroy');
@@ -138,6 +142,10 @@ Route::middleware(['auth', 'verified', 'active'])->group(function ()
     Route::post('/events/{hash}/comments/{comment}/approve', [EventCommentController::class, 'approve'])->name('event.comments.approve');
     Route::post('/events/{hash}/comments/{comment}/reject', [EventCommentController::class, 'reject'])->name('event.comments.reject');
     Route::post('/events/{hash}/comments/{comment}/delete', [EventCommentController::class, 'destroy'])->name('event.comments.delete');
+    Route::get('/events/{hash}/chat', [EventChatController::class, 'webIndex'])->name('event.chat.index');
+    Route::post('/events/{hash}/chat', [EventChatController::class, 'webStore'])->name('event.chat.store');
+    Route::post('/events/{hash}/chat/{message}/report', [EventChatController::class, 'webReport'])->name('event.chat.report');
+    Route::delete('/events/{hash}/chat/{message}', [EventChatController::class, 'webDestroy'])->name('event.chat.delete');
     Route::get('/events/{hash}/sales/export/{format}', [TicketController::class, 'exportEventSales'])
         ->whereIn('format', ['csv', 'xlsx'])
         ->name('events.sales.export');
@@ -154,6 +162,10 @@ Route::middleware(['auth', 'verified', 'active'])->group(function ()
     Route::get('/{subdomain}/event-email/{hash}/export/{format}', [EventEmailCampaignController::class, 'exportSubscribers'])->name('event.email.export');
     Route::delete('/{subdomain}/event-email/{hash}/templates/{template}', [EventEmailCampaignController::class, 'templateDestroy'])->name('event.email.templates.destroy');
     Route::get('/{subdomain}/event-email/{hash}/{campaign}', [EventEmailCampaignController::class, 'show'])->name('event.email.show');
+    Route::post('/{subdomain}/event-email/{hash}/{campaign}/recipients/{recipient}/review', [EventEmailCampaignController::class, 'reviewRecipient'])->name('event.email.recipient.review');
+    Route::post('/{subdomain}/event-email/{hash}/{campaign}/worker-stopped', [EventEmailCampaignController::class, 'markWorkerStopped'])->name('event.email.worker-stopped');
+    Route::post('/{subdomain}/event-email/{hash}/{campaign}/resume', [EventEmailCampaignController::class, 'resume'])->name('event.email.resume');
+    Route::post('/{subdomain}/event-email/{hash}/{campaign}/requeue', [EventEmailCampaignController::class, 'requeue'])->name('event.email.requeue');
     Route::get('/manage/venues', [RoleController::class, 'venues'])->name('role.venues');
     Route::get('/manage/curators', [RoleController::class, 'curators'])->name('role.curators');
     Route::get('/manage/talent', [RoleController::class, 'talent'])->name('role.talent');
@@ -179,6 +191,10 @@ Route::middleware(['auth', 'verified', 'active'])->group(function ()
     Route::get('/pages', [RoleController::class, 'pages'])->name('role.pages');
     Route::get('/tickets', [TicketController::class, 'tickets'])->name('tickets');
     Route::get('/sales', [TicketController::class, 'sales'])->name('sales');
+    Route::get('/reports', [ReportingController::class, 'index'])->name('reports.index');
+    Route::get('/reports/export/{format}', [ReportingController::class, 'export'])
+        ->whereIn('format', ['csv', 'xlsx'])
+        ->name('reports.export');
     Route::get('/sales/export/{format}', [TicketController::class, 'exportSales'])
         ->whereIn('format', ['csv', 'xlsx'])
         ->name('sales.export');
@@ -270,9 +286,21 @@ Route::middleware(['auth', 'verified', 'active'])->group(function ()
     });
 
     Route::get('/email', [EmailCampaignController::class, 'index'])->name('email.index');
+    Route::prefix('email/recovery')->name('email.recovery.')->controller(\App\Http\Controllers\EmailCampaignRecoveryController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/{campaign}', 'show')->name('show');
+        Route::post('/{campaign}/recipients/{recipient}/review', 'reviewRecipient')->name('recipient.review');
+        Route::post('/{campaign}/worker-stopped', 'markWorkerStopped')->name('worker-stopped');
+        Route::post('/{campaign}/resume', 'resume')->name('resume');
+        Route::post('/{campaign}/requeue', 'requeue')->name('requeue');
+    });
     Route::get('/email/compose', [EmailCampaignController::class, 'create'])->name('email.create');
     Route::post('/email', [EmailCampaignController::class, 'store'])->name('email.store');
     Route::get('/email/campaigns/{campaign}', [EmailCampaignController::class, 'show'])->name('email.campaigns.show');
+    Route::post('/email/campaigns/{campaign}/recipients/{recipient}/review', [EmailCampaignController::class, 'reviewRecipient'])->name('email.campaigns.recipient.review');
+    Route::post('/email/campaigns/{campaign}/worker-stopped', [EmailCampaignController::class, 'markWorkerStopped'])->name('email.campaigns.worker-stopped');
+    Route::post('/email/campaigns/{campaign}/resume', [EmailCampaignController::class, 'resume'])->name('email.campaigns.resume');
+    Route::post('/email/campaigns/{campaign}/requeue', [EmailCampaignController::class, 'requeue'])->name('email.campaigns.requeue');
     Route::get('/email/subscribers', [EmailCampaignController::class, 'subscribers'])->name('email.subscribers.index');
     Route::get('/email/subscribers/{subscriber}', [EmailCampaignController::class, 'subscriberShow'])->name('email.subscribers.show');
     Route::patch('/email/subscribers/{subscriber}', [EmailCampaignController::class, 'subscriberUpdate'])->name('email.subscribers.update');

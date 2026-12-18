@@ -606,6 +606,8 @@ return [
     'action_completed' => 'Action terminée',
     'select_action' => 'Sélectionner une Action',
     'refund' => 'Rembourser',
+    'refund_amount_label' => 'Montant du remboursement',
+    'reports' => 'Rapports',
     'mark_paid' => 'Marquer comme Payé',
     'manual_payment' => 'Paiement Manuel',
     'mark_paid_success' => 'Billet marqué comme payé avec succès',

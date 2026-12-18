@@ -54,6 +54,10 @@ final class AuthTokenStore: ObservableObject {
     func clearSession(for instance: InstanceProfile) {
         sessions.removeValue(forKey: identifier(for: instance))
     }
+
+    func refreshAfterBrowserSignIn() {
+        objectWillChange.send()
+    }
     
     func validSession(for instance: InstanceProfile) -> AuthSession? {
         guard let session = session(for: instance) else { return nil }

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\SendEmailCampaignJob;
 use App\Models\EmailCampaign;
 use App\Models\EmailCampaignRecipient;
 use App\Models\EmailCampaignTemplate;
@@ -10,8 +9,11 @@ use App\Models\EmailList;
 use App\Models\EmailSubscriber;
 use App\Models\EmailSubscription;
 use App\Models\EmailSuppression;
+use App\Models\User;
 use App\Mail\ConfirmSubscriptionMail;
 use App\Services\Email\EmailListService;
+use App\Services\Email\EmailCampaignRecovery;
+use App\Services\Email\EmailCampaignQueue;
 use App\Services\Email\EmailProviderInterface;
 use App\Services\Email\EmailSubscriptionService;
 use App\Utils\MarkdownUtils;
@@ -39,6 +41,7 @@ class EmailCampaignController extends Controller
             ->whereHas('lists', function ($query) use ($globalList) {
                 $query->where('email_lists.id', $globalList->id);
             })
+            ->whereDoesntHave('lists', fn ($query) => $query->where('type', '!=', EmailList::TYPE_GLOBAL))
             ->latest()
             ->paginate(20);
 
@@ -52,7 +55,7 @@ class EmailCampaignController extends Controller
     public function create(Request $request, EmailListService $listService): View
     {
         $user = $request->user();
-        $this->authorizeGlobalAccess($user);
+        $this->authorizeGlobalSend($user);
 
         $templates = EmailCampaignTemplate::query()
             ->where('scope', EmailCampaignTemplate::SCOPE_GLOBAL)
@@ -76,10 +79,10 @@ class EmailCampaignController extends Controller
         ]);
     }
 
-    public function store(Request $request, EmailProviderInterface $provider, EmailListService $listService): RedirectResponse
+    public function store(Request $request, EmailProviderInterface $provider, EmailListService $listService, EmailCampaignQueue $queue): RedirectResponse
     {
         $user = $request->user();
-        $this->authorizeGlobalAccess($user);
+        $this->authorizeGlobalSend($user);
 
         $validated = $request->validate([
             'subject' => ['required', 'string', 'max:255'],
@@ -96,6 +99,11 @@ class EmailCampaignController extends Controller
 
         if (! $provider->validateFromAddress($validated['from_email'])) {
             return redirect()->back()->withErrors(['from_email' => 'From address is not validated by the provider.'])->withInput();
+        }
+
+        $scheduledAt = ! empty($validated['scheduled_at']) ? \Carbon\Carbon::parse($validated['scheduled_at']) : null;
+        if ($validated['action'] === 'send') {
+            $queue->validate($scheduledAt);
         }
 
         $markdown = $validated['content_markdown'];
@@ -132,14 +140,11 @@ class EmailCampaignController extends Controller
         $campaign->lists()->sync([$globalList->id]);
 
         if ($validated['action'] === 'send') {
-            $campaign->scheduled_at = $validated['scheduled_at'] ?? null;
-            $campaign->status = $campaign->scheduled_at ? EmailCampaign::STATUS_SCHEDULED : EmailCampaign::STATUS_SENDING;
+            $campaign->scheduled_at = $scheduledAt;
+            $campaign->status = EmailCampaign::STATUS_SCHEDULED;
             $campaign->save();
 
-            $job = SendEmailCampaignJob::dispatch($campaign->id);
-            if ($campaign->scheduled_at) {
-                $job->delay($campaign->scheduled_at);
-            }
+            $queue->dispatch($campaign->id, $campaign->scheduled_at);
         }
 
         Log::info('Global email campaign saved', [
@@ -156,6 +161,7 @@ class EmailCampaignController extends Controller
         $this->authorizeGlobalAccess($user);
 
         $campaign->load(['lists', 'stats']);
+        $this->authorizeGlobalCampaign($campaign);
 
         $recipients = EmailCampaignRecipient::query()
             ->where('campaign_id', $campaign->id)
@@ -165,7 +171,64 @@ class EmailCampaignController extends Controller
         return view('email.show', [
             'campaign' => $campaign,
             'recipients' => $recipients,
+            'canRecover' => $user->isAdmin() || $user->hasPermission('email.manage') || $user->hasPermission('email.send'),
         ]);
+    }
+
+    public function markWorkerStopped(Request $request, EmailCampaign $campaign, EmailCampaignRecovery $recovery): RedirectResponse
+    {
+        $this->authorizeRecovery($request, $campaign);
+        $request->validate(['worker_stopped' => ['accepted']]);
+        $recovery->markWorkerStopped($campaign, $request->user());
+
+        return redirect()->route('email.campaigns.show', $campaign);
+    }
+
+    public function reviewRecipient(Request $request, EmailCampaign $campaign, EmailCampaignRecipient $recipient, EmailCampaignRecovery $recovery): RedirectResponse
+    {
+        $this->authorizeRecovery($request, $campaign);
+        $data = $request->validate(['decision' => ['required', 'in:accepted,not_sent,skip']]);
+        $recovery->resolve($campaign, $recipient, $data['decision'], $request->user());
+
+        return redirect()->route('email.campaigns.show', $campaign);
+    }
+
+    public function resume(Request $request, EmailCampaign $campaign, EmailCampaignRecovery $recovery): RedirectResponse
+    {
+        $this->authorizeRecovery($request, $campaign);
+        $recovery->resume($campaign, $request->user());
+
+        return redirect()->route('email.campaigns.show', $campaign);
+    }
+
+    public function requeue(Request $request, EmailCampaign $campaign, EmailCampaignRecovery $recovery): RedirectResponse
+    {
+        $this->authorizeRecovery($request, $campaign);
+        $recovery->requeue($campaign, $request->user());
+
+        return redirect()->route('email.campaigns.show', $campaign);
+    }
+
+    private function authorizeRecovery(Request $request, EmailCampaign $campaign): void
+    {
+        $user = $request->user();
+        $this->authorizeGlobalSend($user);
+        $this->authorizeGlobalCampaign($campaign);
+    }
+
+    private function authorizeGlobalSend($user): void
+    {
+        if (! $user || (! $user->isAdmin() && ! $user->hasPermission('email.manage') && ! $user->hasPermission('email.send'))) {
+            abort(403);
+        }
+    }
+
+    private function authorizeGlobalCampaign(EmailCampaign $campaign): void
+    {
+        if (! $campaign->lists()->exists()
+            || $campaign->lists()->where('type', '!=', EmailList::TYPE_GLOBAL)->exists()) {
+            abort(404);
+        }
     }
 
     public function subscribers(Request $request): View
@@ -180,6 +243,7 @@ class EmailCampaignController extends Controller
 
         return view('email.subscribers', [
             'subscribers' => $subscribers,
+            'canManage' => $this->canManageEmail($user),
             'lists' => EmailList::query()->with('event')->orderBy('type')->orderBy('name')->get(),
         ]);
     }
@@ -199,6 +263,7 @@ class EmailCampaignController extends Controller
 
         return view('email.subscriber-show', [
             'subscriber' => $subscriber,
+            'canManage' => $this->canManageEmail($user),
             'recipientStats' => $recipientStats,
         ]);
     }
@@ -206,7 +271,7 @@ class EmailCampaignController extends Controller
     public function subscriberUpdate(Request $request, EmailSubscriber $subscriber): RedirectResponse
     {
         $user = $request->user();
-        $this->authorizeGlobalAccess($user);
+        $this->authorizeGlobalManage($user);
 
         $validated = $request->validate([
             'marketing_status' => ['required', 'string', 'in:opt_in,opt_out,unchanged'],
@@ -239,7 +304,7 @@ class EmailCampaignController extends Controller
     public function subscriberBulkUpdate(Request $request): RedirectResponse
     {
         $user = $request->user();
-        $this->authorizeGlobalAccess($user);
+        $this->authorizeGlobalManage($user);
 
         $validated = $request->validate([
             'subscriber_ids' => ['required', 'array', 'min:1'],
@@ -289,7 +354,7 @@ class EmailCampaignController extends Controller
     public function subscriberAdd(Request $request, EmailSubscriptionService $subscriptionService): RedirectResponse
     {
         $user = $request->user();
-        $this->authorizeGlobalAccess($user);
+        $this->authorizeGlobalManage($user);
 
         $validated = $request->validate([
             'email' => ['required', 'string', 'email', 'max:255'],
@@ -312,7 +377,7 @@ class EmailCampaignController extends Controller
             ? EmailSubscription::STATUS_SUBSCRIBED
             : EmailSubscription::STATUS_PENDING;
 
-        $subscription = $subscriptionService->upsertSubscription(
+        $subscriptionService->upsertSubscription(
             $subscriber,
             $list,
             $status,
@@ -323,16 +388,21 @@ class EmailCampaignController extends Controller
 
         if ($status === EmailSubscription::STATUS_PENDING) {
             try {
+                if (config('mail.disable_delivery', false)) {
+                    throw new \RuntimeException('Email delivery is disabled.');
+                }
                 $confirmUrl = $this->buildConfirmUrl($subscriber, $list);
                 Mail::to($subscriber->email)->send(new ConfirmSubscriptionMail($confirmUrl, $list->name));
             } catch (\Throwable $e) {
-                Log::warning('Admin invite confirmation email skipped due to mail transport issue', [
+                Log::warning('Admin invite confirmation email failed', [
                     'email' => $subscriber->email,
                     'list_id' => $list->id,
                     'error' => $e->getMessage(),
                 ]);
 
-                $subscriptionService->markSubscriptionStatus($subscription, EmailSubscription::STATUS_SUBSCRIBED, 'system');
+                return redirect()->route('email.subscribers.index')->withErrors([
+                    'invite' => 'Confirmation email could not be sent. The subscription remains pending.',
+                ]);
             }
         }
 
@@ -342,7 +412,7 @@ class EmailCampaignController extends Controller
     public function subscriberRemoveList(Request $request, EmailSubscriber $subscriber, EmailList $list): RedirectResponse
     {
         $user = $request->user();
-        $this->authorizeGlobalAccess($user);
+        $this->authorizeGlobalManage($user);
 
         EmailSubscription::query()
             ->where('subscriber_id', $subscriber->id)
@@ -364,13 +434,15 @@ class EmailCampaignController extends Controller
 
         return view('email.templates', [
             'templates' => $templates,
+            'canManage' => $this->canManageEmail($user),
+            'canSend' => $this->canManageEmail($user) || $user->hasPermission('email.send'),
         ]);
     }
 
     public function templateDestroy(Request $request, EmailCampaignTemplate $template): RedirectResponse
     {
         $user = $request->user();
-        $this->authorizeGlobalAccess($user);
+        $this->authorizeGlobalManage($user);
 
         if ($template->scope !== EmailCampaignTemplate::SCOPE_GLOBAL) {
             abort(404);
@@ -398,13 +470,14 @@ class EmailCampaignController extends Controller
         return view('email.suppressions', [
             'suppressions' => $suppressions,
             'search' => $search,
+            'canManage' => $this->canManageEmail($user),
         ]);
     }
 
     public function suppressionStore(Request $request): RedirectResponse
     {
         $user = $request->user();
-        $this->authorizeGlobalAccess($user);
+        $this->authorizeGlobalManage($user);
 
         $validated = $request->validate([
             'email' => ['required', 'string', 'email', 'max:255'],
@@ -422,7 +495,7 @@ class EmailCampaignController extends Controller
     public function suppressionDestroy(Request $request, EmailSuppression $suppression): RedirectResponse
     {
         $user = $request->user();
-        $this->authorizeGlobalAccess($user);
+        $this->authorizeGlobalManage($user);
 
         $suppression->delete();
 
@@ -492,6 +565,16 @@ class EmailCampaignController extends Controller
         }
 
         return SimpleSpreadsheetExporter::downloadXlsx($rows, $filename, 'Subscribers');
+    }
+
+    private function canManageEmail(User $user): bool
+    {
+        return $user->isAdmin() || $user->hasPermission('email.manage');
+    }
+
+    private function authorizeGlobalManage(?User $user): void
+    {
+        abort_unless($user && $this->canManageEmail($user), 403);
     }
 
     protected function authorizeGlobalAccess($user): void

@@ -6,13 +6,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.planify.app.data.model.ThemeDTO
 import com.planify.app.data.storage.InstanceStore
+import com.planify.app.data.AppSettings
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-class ThemeState(private val instanceStore: InstanceStore) {
+class ThemeState(private val instanceStore: InstanceStore, private val appSettings: AppSettings) {
     var theme by mutableStateOf(ThemeColors.default())
         private set
+    val themeMode: StateFlow<String> = appSettings.themeMode
 
     private val scope = CoroutineScope(Dispatchers.Main)
 

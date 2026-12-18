@@ -450,6 +450,8 @@ return [
     'action_completed' => 'Azione completata',
     'select_action' => 'Seleziona Azione',
     'refund' => 'Rimborso',
+    'refund_amount_label' => 'Importo del rimborso',
+    'reports' => 'Report',
     'mark_paid' => 'Segna come Pagato',
     'manual_payment' => 'Pagamento Manuale',
     'mark_paid_success' => 'Biglietto segnato come pagato con successo',

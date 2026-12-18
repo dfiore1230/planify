@@ -40,34 +40,26 @@ struct MainTabView: View {
     @Environment(\.theme) private var theme
     @Environment(\.httpClient) private var httpClient
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let instance: InstanceProfile
     @State private var permissions: MobilePermissions?
     @State private var error: String?
     @State private var refreshID = 0
+    @State private var selectedSection: MainSection? = .events
 
     var body: some View {
-        TabView {
-            EventsListView(canManageResources: permissions?.resourcesManage == true)
-                .tabItem {
-                    Label("Events", systemImage: "calendar")
+        Group {
+            if horizontalSizeClass == .regular {
+                NavigationSplitView {
+                    tabletSidebar
+                        .navigationSplitViewColumnWidth(min: 190, ideal: 240, max: 280)
+                } detail: {
+                    tabletDetail
                 }
-            
-            if permissions?.resourcesView == true {
-            VenueListView(canManageResources: permissions?.resourcesManage == true)
-                .tabItem {
-                    Label("Venues", systemImage: "building.2")
-                }
-            
-            TicketListView(canManageResources: permissions?.resourcesManage == true, canScan: permissions?.ticketsScan == true)
-                .tabItem {
-                    Label("Tickets", systemImage: "ticket")
-                }
+                .navigationSplitViewStyle(.balanced)
+            } else {
+                phoneTabs
             }
-
-            SettingsView()
-                .tabItem {
-                    Label("Settings", systemImage: "gearshape")
-                }
         }
         .tint(theme.primary)
         .safeAreaInset(edge: .top) {
@@ -83,6 +75,109 @@ struct MainTabView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active { refreshID += 1 }
+        }
+        .onChange(of: permissions?.resourcesView) { canViewResources in
+            if canViewResources != true, selectedSection == .venues || selectedSection == .tickets {
+                selectedSection = .events
+            }
+        }
+        .onChange(of: permissions?.reportsView) { canViewReports in
+            if canViewReports != true, selectedSection == .reports {
+                selectedSection = .events
+            }
+        }
+    }
+
+    private var phoneTabs: some View {
+        TabView {
+            EventsListView(canManageResources: permissions?.resourcesManage == true)
+                .tabItem {
+                    Label("Events", systemImage: "calendar")
+                }
+
+            if permissions?.resourcesView == true {
+                VenueListView(canManageResources: permissions?.resourcesManage == true)
+                    .tabItem {
+                        Label("Venues", systemImage: "building.2")
+                    }
+
+                TicketListView(canManageResources: permissions?.resourcesManage == true, canScan: permissions?.ticketsScan == true)
+                    .tabItem {
+                        Label("Tickets", systemImage: "ticket")
+                    }
+            }
+
+            if permissions?.reportsView == true {
+                ReportsView()
+                    .tabItem {
+                        Label("Reports", systemImage: "chart.bar")
+                    }
+            }
+            SettingsView()
+                .tabItem {
+                    Label("Settings", systemImage: "gearshape")
+                }
+        }
+    }
+
+    private var tabletSidebar: some View {
+        List(selection: $selectedSection) {
+            NavigationLink(value: MainSection.events) {
+                Label("Events", systemImage: "calendar")
+            }
+            .accessibilityIdentifier("TabletEventsNavigation")
+
+            if permissions?.resourcesView == true {
+                NavigationLink(value: MainSection.venues) {
+                    Label("Venues", systemImage: "building.2")
+                }
+                .accessibilityIdentifier("TabletVenuesNavigation")
+                NavigationLink(value: MainSection.tickets) {
+                    Label("Tickets", systemImage: "ticket")
+                }
+                .accessibilityIdentifier("TabletTicketsNavigation")
+            }
+
+            if permissions?.reportsView == true {
+                NavigationLink(value: MainSection.reports) {
+                    Label("Reports", systemImage: "chart.bar")
+                }
+                .accessibilityIdentifier("TabletReportsNavigation")
+            }
+
+            NavigationLink(value: MainSection.settings) {
+                Label("Settings", systemImage: "gearshape")
+            }
+            .accessibilityIdentifier("TabletSettingsNavigation")
+        }
+        .navigationTitle("Planify")
+    }
+
+    @ViewBuilder
+    private var tabletDetail: some View {
+        switch selectedSection ?? .events {
+        case .events:
+            EventsListView(canManageResources: permissions?.resourcesManage == true)
+        case .venues:
+            if permissions?.resourcesView == true {
+                VenueListView(canManageResources: permissions?.resourcesManage == true)
+            } else {
+                EventsListView(canManageResources: permissions?.resourcesManage == true)
+            }
+        case .tickets:
+            if permissions?.resourcesView == true {
+                TicketListView(canManageResources: permissions?.resourcesManage == true, canScan: permissions?.ticketsScan == true)
+            } else {
+                EventsListView(canManageResources: permissions?.resourcesManage == true)
+            }
+        case .reports:
+            if permissions?.reportsView == true {
+                ReportsView()
+            } else {
+                EventsListView(canManageResources: permissions?.resourcesManage == true)
+            }
+        case .settings:
+            SettingsView()
         }
     }
 
@@ -104,6 +199,14 @@ struct MainTabView: View {
     }
 }
 
+private enum MainSection: Hashable {
+    case events
+    case venues
+    case tickets
+    case reports
+    case settings
+}
+
 struct MobileAccountResponse: Decodable {
     let permissions: MobilePermissions
 }
@@ -112,4 +215,20 @@ struct MobilePermissions: Decodable {
     let resourcesView: Bool
     let resourcesManage: Bool
     let ticketsScan: Bool
+    let reportsView: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case resourcesView
+        case resourcesManage
+        case ticketsScan
+        case reportsView
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        resourcesView = try container.decode(Bool.self, forKey: .resourcesView)
+        resourcesManage = try container.decode(Bool.self, forKey: .resourcesManage)
+        ticketsScan = try container.decode(Bool.self, forKey: .ticketsScan)
+        reportsView = try container.decodeIfPresent(Bool.self, forKey: .reportsView) ?? false
+    }
 }

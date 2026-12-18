@@ -7,7 +7,9 @@
                     <p class="text-sm text-gray-600 dark:text-gray-400">Manage reusable campaign templates.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-3">
+                    @if ($canSend)
                     <a href="{{ route('email.create') }}" class="text-sm text-indigo-600 hover:text-indigo-800">New Campaign</a>
+                    @endif
                     <a href="{{ route('email.index') }}" class="text-sm text-gray-600 hover:text-gray-900">Back to Email</a>
                 </div>
             </div>
@@ -31,12 +33,16 @@
                                         <td class="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 capitalize">{{ $template->email_type }}</td>
                                         <td class="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{{ $template->updated_at?->toDateTimeString() ?? '—' }}</td>
                                         <td class="px-4 py-3 text-right text-sm">
+                                            @if ($canSend)
                                             <a href="{{ route('email.create', ['template_id' => $template->id]) }}" class="text-indigo-600 hover:text-indigo-800">Use</a>
+                                            @endif
+                                            @if ($canManage)
                                             <form method="POST" action="{{ route('email.templates.destroy', ['template' => $template->id]) }}" class="inline">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="ml-3 text-xs text-red-600 hover:text-red-800">Delete</button>
                                             </form>
+                                            @endif
                                         </td>
                                     </tr>
                                 @empty

@@ -403,6 +403,8 @@ return [
     'action_completed' => 'הפעולה הושלמה',
     'select_action' => 'בחר פעולה',
     'refund' => 'החזר',
+    'refund_amount_label' => 'סכום ההחזר',
+    'reports' => 'דוחות',
     'mark_paid' => 'סמן כשולם',
     'manual_payment' => 'תשלום ידני',
     'mark_paid_success' => 'הכרטיס סומן כשולם בהצלחה',

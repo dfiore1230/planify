@@ -25,15 +25,26 @@ This file consolidates the supported documentation for Planify.
   - [Testing Guide](#file-docs-testing-guide-md)
 - Integrations
   - [Google Calendar Setup](#file-docs-google-calendar-setup-md)
+  - [Email Integration](email.md)
   - [Apple Wallet Setup](#file-docs-apple-wallet-pass-setup-md)
   - [Apple Wallet Testing Checklist](#file-docs-apple-wallet-testing-checklist-md)
 - Tickets
   - [Ticket Scanning Quick Reference](#file-docs-ticket-scanning-quick-reference-md)
   - [Ticket Scanning API Guide](#file-docs-ticket-scanning-api-guide-md)
   - [Ticket Actions Quick Reference](#file-docs-ticket-actions-quick-ref-md)
+  - [Detailed Reporting](reporting.md)
 - Mobile
   - [Mobile Events API Guide](#file-docs-mobile-events-api-guide-md)
   - [iOS Team Setup](#file-docs-ios-team-setup-md)
+  - [Tablet Layouts](tablet-layout.md)
+  - [Mobile Look and Feel](mobile-look-and-feel.md)
+  - [Theme Unification](theme-unification.md)
+  - [Event Chat](event-chat.md)
+  - [Organization Licensing](organization-licensing.md)
+  - [Mobile Browser Authentication Return](mobile-browser-authentication-return.md)
+  - [Social Sign-in and Mobile Authentication](mobile-authentication.md)
+  - [PayPal and Venmo (Deferred)](paypal-venmo.md)
+  - [Squarespace Integration Requirements (Deferred)](squarespace-integration.md)
 - API Reference
   - [Complete API Reference](#file-docs-complete-api-reference-md)
   - [OpenAPI Spec (YAML)](#file-docs-api-swagger-yaml)
@@ -1732,9 +1743,9 @@ Create a Stripe checkout session for a sale.
 }
 ```
 
-### POST /api/events/{subdomain}/checkout
+### POST /api/events/{event_id}/checkout
 
-Create a new ticket sale for an event.
+Create a new ticket sale for an event using its encoded event ID.
 
 **Ability:** `resources.manage`
 
@@ -3692,12 +3703,24 @@ paths:
           schema:
             type: string
       requestBody:
-  /events/{subdomain}/checkout:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventCreateRequest'
+      responses:
+        '201':
+          description: Created
+
+  /events/{event_id}/checkout:
     post:
       summary: Create a sale (checkout) for an event
       tags: [Tickets]
+      parameters:
+        - in: path
+          name: event_id
+          required: true
           schema:
-              $ref: '#/components/schemas/EventCreateRequest'
+            type: string
       responses:
         '201':
           description: Created

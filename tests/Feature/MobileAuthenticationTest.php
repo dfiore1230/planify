@@ -38,6 +38,36 @@ class MobileAuthenticationTest extends TestCase
             ->assertOk()->assertJsonPath('user.email', $user->email)->json('token');
     }
 
+    public function test_mobile_platform_completion_uses_fixed_deep_link()
+    {
+        $verifier = Str::random(64);
+        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+        $response = $this->postJson('/api/auth/mobile/start', [
+            'challenge' => $challenge,
+            'device_name' => 'Test iPhone',
+            'platform' => 'ios',
+        ]);
+        $response->assertOk();
+        $id = $response->json('id');
+        $this->assertDatabaseHas('mobile_auth_requests', ['id' => $id, 'platform' => 'ios']);
+
+        $user = User::factory()->create();
+        $this->post('/mobile/authorize/'.$id, ['email' => $user->email, 'password' => 'password'])
+            ->assertOk()
+            ->assertSee('planify://auth/complete?id=');
+    }
+
+    public function test_mobile_platform_must_be_allowlisted()
+    {
+        $verifier = Str::random(64);
+        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+        $this->postJson('/api/auth/mobile/start', [
+            'challenge' => $challenge,
+            'device_name' => 'Malicious phone',
+            'platform' => 'https://attacker.example',
+        ])->assertUnprocessable();
+    }
+
     public function test_browser_login_creates_hashed_device_session_without_changing_browser_login()
     {
         $user = User::factory()->create();
@@ -109,6 +139,7 @@ class MobileAuthenticationTest extends TestCase
         $this->withToken($token)->getJson('/api/auth/me')->assertOk()
             ->assertJsonPath('permissions.resources_view', false)
             ->assertJsonPath('permissions.resources_manage', false)
+            ->assertJsonPath('permissions.reports_view', false)
             ->assertJsonPath('permissions.tickets_scan', true);
         $this->withToken($token)->getJson('/api/events')->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.permissions.can_scan', true)
@@ -126,13 +157,25 @@ class MobileAuthenticationTest extends TestCase
         app(AuthorizationService::class)->forgetUserPermissions($user);
         $this->getJson('/api/auth/me')->assertOk()
             ->assertJsonPath('permissions.resources_view', true)
-            ->assertJsonPath('permissions.resources_manage', false);
+            ->assertJsonPath('permissions.resources_manage', false)
+            ->assertJsonPath('permissions.reports_view', false);
 
         $user->systemRoles()->sync([SystemRole::where('slug', 'admin')->sole()->id]);
         app(AuthorizationService::class)->forgetUserPermissions($user);
         $this->getJson('/api/auth/me')->assertOk()
             ->assertJsonPath('permissions.resources_view', true)
             ->assertJsonPath('permissions.resources_manage', true);
+    }
+
+    public function test_mobile_report_access_includes_users_who_own_events()
+    {
+        $user = User::factory()->create(['api_key' => Str::random(40)]);
+        Event::factory()->create(['user_id' => $user->id]);
+
+        $this->withHeader('X-API-Key', $user->api_key)
+            ->getJson('/api/auth/me')
+            ->assertOk()
+            ->assertJsonPath('permissions.reports_view', true);
     }
 
     public function test_oidc_state_is_required_and_only_configured_providers_are_offered()

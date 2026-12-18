@@ -9,6 +9,8 @@ use App\Http\Controllers\Api\ApiRoleController;
 use App\Http\Controllers\Api\ApiEmailCampaignController;
 use App\Http\Controllers\Api\ApiEmailListController;
 use App\Http\Controllers\Api\ApiBackupController;
+use App\Http\Controllers\ReportingController;
+use App\Http\Controllers\Api\EventChatController;
 use App\Http\Middleware\ApiAuthentication;
 
 Route::post('/auth/mobile/start', [\App\Http\Controllers\Api\MobileAuthController::class, 'start'])->middleware('throttle:10,1');
@@ -36,6 +38,10 @@ Route::middleware([ApiAuthentication::class])->group(function () {
     Route::post('/events/flyer/{event_id}', [ApiEventController::class, 'flyer'])->middleware('ability:resources.view');
     Route::get('/events/{event_id}/notifications', [ApiEventNotificationController::class, 'show'])->middleware('ability:resources.manage');
     Route::patch('/events/{event_id}/notifications', [ApiEventNotificationController::class, 'update'])->middleware('ability:resources.manage');
+    Route::get('/events/{event_id}/chat', [EventChatController::class, 'index'])->middleware('throttle:60,1');
+    Route::post('/events/{event_id}/chat', [EventChatController::class, 'store'])->middleware('throttle:30,1');
+    Route::post('/events/{event_id}/chat/{message}/report', [EventChatController::class, 'report'])->middleware('throttle:30,1');
+    Route::delete('/events/{event_id}/chat/{message}', [EventChatController::class, 'destroy'])->middleware('throttle:30,1');
 
     // Profile
     Route::patch('/profile', [\App\Http\Controllers\Api\ApiProfileController::class, 'update'])->middleware('ability:resources.manage');
@@ -43,11 +49,14 @@ Route::middleware([ApiAuthentication::class])->group(function () {
 
     // Tickets
     Route::get('/tickets', [\App\Http\Controllers\Api\ApiTicketController::class, 'index'])->middleware('ability:resources.view');
+    Route::get('/reports/orders', [ReportingController::class, 'apiOrders']);
+    Route::get('/reports/export/{format}', [ReportingController::class, 'export'])->whereIn('format', ['csv', 'xlsx']);
+    Route::get('/reports', [ReportingController::class, 'api']);
     Route::patch('/tickets/{sale_id}', [\App\Http\Controllers\Api\ApiTicketController::class, 'update'])->middleware('ability:resources.manage');
     Route::post('/tickets/scan', [\App\Http\Controllers\Api\ApiTicketController::class, 'scanByCode']);
     Route::post('/tickets/{sale_id}/scan', [\App\Http\Controllers\Api\ApiTicketController::class, 'scan'])->middleware('ability:resources.manage');
     Route::post('/tickets/{sale_id}/checkout', [\App\Http\Controllers\Api\ApiTicketController::class, 'checkout'])->middleware('ability:resources.manage');
-    Route::post('/events/{subdomain}/checkout', [\App\Http\Controllers\Api\ApiTicketController::class, 'createSale'])->middleware('ability:resources.manage');
+    Route::post('/events/{event_id}/checkout', [\App\Http\Controllers\Api\ApiTicketController::class, 'createSale'])->middleware('ability:resources.manage');
     Route::post('/tickets/{sale_id}/reassign', [\App\Http\Controllers\Api\ApiTicketController::class, 'reassign'])->middleware('ability:resources.manage');
     Route::post('/tickets/{sale_id}/notes', [\App\Http\Controllers\Api\ApiTicketController::class, 'addNote'])->middleware('ability:resources.manage');
 

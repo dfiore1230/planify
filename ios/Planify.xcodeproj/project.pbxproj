@@ -482,6 +482,12 @@
 				DEVELOPMENT_TEAM = 7CN98TCSR8;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleURLTypes = (
+					{
+						CFBundleURLName = "com.dfiore1230.Planify.auth";
+						CFBundleURLSchemes = (planify);
+					},
+				);
 				INFOPLIST_KEY_NSCameraUsageDescription = "We need camera access to scan ticket QR codes for event check-ins.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app needs access to your photo library to upload profile and header images";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -516,6 +522,12 @@
 				DEVELOPMENT_TEAM = 7CN98TCSR8;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleURLTypes = (
+					{
+						CFBundleURLName = "com.dfiore1230.Planify.auth";
+						CFBundleURLSchemes = (planify);
+					},
+				);
 				INFOPLIST_KEY_NSCameraUsageDescription = "We need camera access to scan ticket QR codes for event check-ins.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app needs access to your photo library to upload profile and header images";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

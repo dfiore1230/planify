@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Schema;
 use Dotenv\Dotenv;
 use App\Models\SystemRole;
 use App\Services\Authorization\AuthorizationService;
+use App\Services\MobileIdentityProvider;
 
 
 class RegisteredUserController extends Controller
@@ -26,7 +27,7 @@ class RegisteredUserController extends Controller
     /**
      * Display the registration view.
      */
-    public function create()
+    public function create(MobileIdentityProvider $identityProvider)
     {
         $hasUsers = false;
         if (! config('app.hosted') && ! config('app.is_testing')) {
@@ -45,7 +46,9 @@ class RegisteredUserController extends Controller
             \App::setLocale(request('lang'));                    
         }
 
-        return view('auth.register');
+        return view('auth.register', [
+            'socialProviders' => $identityProvider->socialProviders(),
+        ]);
     }
 
     /**
@@ -152,7 +155,7 @@ class RegisteredUserController extends Controller
         event(new Registered($user));
 
         // If this is the first user in the system, grant superadmin system role
-        if (User::count() === 1) {
+        if (! config('app.hosted') && User::count() === 1) {
             $superRole = SystemRole::where('slug', 'superadmin')->first();
             if (! $superRole) {
                 $superRole = SystemRole::create(['slug' => 'superadmin', 'name' => 'Super Admin', 'is_system' => true]);

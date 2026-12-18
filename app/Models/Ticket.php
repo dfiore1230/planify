@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use App\Utils\UrlUtils;
 use App\Utils\MarkdownUtils;
+use Illuminate\Support\Facades\DB;
 class Ticket extends Model
 {
     use HasFactory;
@@ -31,15 +32,15 @@ class Ticket extends Model
 
     public function updateSold($date, $quantity)
     {
-        if (! $this->sold) {
-            $this->sold = json_encode([]);
-        }
-
-        $sold = json_decode($this->sold, true);
-        $sold[$date] = $sold[$date] ?? 0;
-        $sold[$date] += $quantity;
-        $this->sold = json_encode($sold);
-        $this->save();
+        DB::transaction(function () use ($date, $quantity) {
+            $ticket = static::query()->lockForUpdate()->findOrFail($this->getKey());
+            $sold = $ticket->sold ? json_decode($ticket->sold, true, 512, JSON_THROW_ON_ERROR) : [];
+            $sold[$date] = ($sold[$date] ?? 0) + $quantity;
+            $ticket->sold = json_encode($sold, JSON_THROW_ON_ERROR);
+            $ticket->save();
+            $this->sold = $ticket->sold;
+            $this->syncOriginalAttribute('sold');
+        }, 3);
     }
 
     public function toData($date = null)

@@ -14,6 +14,8 @@
                 </div>
             </div>
 
+            <x-input-error :messages="$errors->get('invite')" />
+
             <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg">
                 <div class="p-4 sm:p-6">
                     <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Campaigns</h2>

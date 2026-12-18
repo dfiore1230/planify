@@ -448,6 +448,8 @@ return [
     'action_completed' => 'Ação concluída',
     'select_action' => 'Selecionar Ação',
     'refund' => 'Reembolso',
+    'refund_amount_label' => 'Valor do reembolso',
+    'reports' => 'Relatórios',
     'mark_paid' => 'Marcar como Pago',
     'manual_payment' => 'Pagamento Manual',
     'mark_paid_success' => 'Ingresso marcado como pago com sucesso',

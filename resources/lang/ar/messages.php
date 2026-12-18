@@ -597,6 +597,8 @@ return [
     'action_completed' => 'تم تنفيذ الإجراء',
     'select_action' => 'اختر الإجراء',
     'refund' => 'استرداد',
+    'refund_amount_label' => 'مبلغ الاسترداد',
+    'reports' => 'التقارير',
     'mark_paid' => 'تحديد كمدفوع',
     'manual_payment' => 'دفع يدوي',
     'mark_paid_success' => 'تم تحديد التذكرة كمدفوعة بنجاح',

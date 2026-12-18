@@ -25,6 +25,7 @@ struct AuthService {
     private struct StartBody: Encodable {
         let challenge: String
         let deviceName = "Planify for iOS"
+        let platform = "ios"
     }
 
     private struct ExchangeBody: Encodable {

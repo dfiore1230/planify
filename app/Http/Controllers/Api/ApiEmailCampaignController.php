@@ -3,10 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Jobs\SendEmailCampaignJob;
 use App\Models\EmailCampaign;
 use App\Models\EmailList;
 use App\Services\Email\EmailProviderInterface;
+use App\Services\Email\EmailCampaignQueue;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -31,7 +31,7 @@ class ApiEmailCampaignController extends Controller
             'list_ids.*' => ['integer'],
         ]);
 
-        if (! $validated['content_html'] && ! $validated['content_text']) {
+        if (empty($validated['content_html']) && empty($validated['content_text'])) {
             return response()->json(['error' => 'Content is required'], 422);
         }
 
@@ -53,11 +53,11 @@ class ApiEmailCampaignController extends Controller
             'created_by' => $user->getKey(),
             'email_type' => $validated['email_type'],
             'subject' => $validated['subject'],
-            'from_name' => $validated['from_name'] ?: config('mass_email.default_from_name'),
+            'from_name' => ($validated['from_name'] ?? null) ?: config('mass_email.default_from_name'),
             'from_email' => $validated['from_email'],
-            'reply_to' => $validated['reply_to'] ?: config('mass_email.default_reply_to'),
-            'content_html' => $validated['content_html'],
-            'content_text' => $validated['content_text'],
+            'reply_to' => ($validated['reply_to'] ?? null) ?: config('mass_email.default_reply_to'),
+            'content_html' => $validated['content_html'] ?? null,
+            'content_text' => $validated['content_text'] ?? null,
             'status' => EmailCampaign::STATUS_DRAFT,
         ]);
 
@@ -71,7 +71,7 @@ class ApiEmailCampaignController extends Controller
         return response()->json(['data' => $campaign], 201);
     }
 
-    public function send(Request $request, int $campaignId)
+    public function send(Request $request, int $campaignId, EmailCampaignQueue $queue)
     {
         $user = $request->user();
         $campaign = EmailCampaign::with('lists.event')->findOrFail($campaignId);
@@ -84,15 +84,16 @@ class ApiEmailCampaignController extends Controller
             'scheduled_at' => ['nullable', 'date'],
         ]);
 
-        $campaign->scheduled_at = $validated['scheduled_at'] ?? null;
-        $campaign->status = $campaign->scheduled_at ? EmailCampaign::STATUS_SCHEDULED : EmailCampaign::STATUS_SENDING;
-        $campaign->save();
-
-        $job = SendEmailCampaignJob::dispatch($campaign->id);
-
-        if ($campaign->scheduled_at) {
-            $job->delay($campaign->scheduled_at);
+        $scheduledAt = ! empty($validated['scheduled_at']) ? \Carbon\Carbon::parse($validated['scheduled_at']) : null;
+        $queue->validate($scheduledAt);
+        $updated = EmailCampaign::query()->whereKey($campaign->id)
+            ->where('status', EmailCampaign::STATUS_DRAFT)
+            ->update(['scheduled_at' => $scheduledAt, 'status' => EmailCampaign::STATUS_SCHEDULED]);
+        if (! $updated) {
+            return response()->json(['error' => 'Only draft campaigns can be sent.'], 409);
         }
+
+        $queue->dispatch($campaign->id, $scheduledAt);
 
         return response()->json(['status' => 'ok']);
     }
@@ -111,6 +112,10 @@ class ApiEmailCampaignController extends Controller
 
     private function canSendToLists($user, $lists): bool
     {
+        if ($lists->isEmpty()) {
+            return false;
+        }
+
         foreach ($lists as $list) {
             if ($list->type === EmailList::TYPE_GLOBAL) {
                 if (! $user->isAdmin()) {
@@ -119,7 +124,7 @@ class ApiEmailCampaignController extends Controller
                 continue;
             }
 
-            if ($list->event && ! $user->canEditEvent($list->event)) {
+            if ($list->type !== EmailList::TYPE_EVENT || ! $list->event || ! $user->canEditEvent($list->event)) {
                 return false;
             }
         }

@@ -101,7 +101,7 @@ class MailgunProvider implements EmailProviderInterface
     {
         if (! $this->verifyWebhookSignature($request)) {
             Log::warning('Mailgun webhook signature verification failed');
-            return new EmailProviderWebhookResult([], [], []);
+            abort(401, 'Invalid email webhook signature.');
         }
 
         $payload = $request->all();
@@ -134,7 +134,7 @@ class MailgunProvider implements EmailProviderInterface
                 'list_id' => $custom['list_id'] ?? null,
             ];
 
-            if (in_array($type, ['bounced', 'failed'], true)) {
+            if ($type === 'bounced' || ($type === 'failed' && ($event['severity'] ?? null) === 'permanent')) {
                 $bounces[] = $payload;
             } elseif ($type === 'complained') {
                 $complaints[] = $payload;
@@ -144,7 +144,9 @@ class MailgunProvider implements EmailProviderInterface
             }
         }
 
-        return new EmailProviderWebhookResult($bounces, $complaints, $unsubscribes);
+        $token = $request->input('signature.token', $request->input('token'));
+
+        return new EmailProviderWebhookResult($bounces, $complaints, $unsubscribes, hash('sha256', 'mailgun:' . $token));
     }
 
     public function syncSuppressions(array $emails, string $reason): void
@@ -167,7 +169,7 @@ class MailgunProvider implements EmailProviderInterface
             try {
                 Http::withBasicAuth('api', $apiKey)
                     ->asForm()
-                    ->post($endpoint, ['address' => $email]);
+                    ->post($endpoint, ['address' => $email])->throw();
             } catch (\Throwable $e) {
                 Log::warning('Mailgun suppression sync failed', [
                     'email' => $email,
@@ -291,18 +293,19 @@ class MailgunProvider implements EmailProviderInterface
         $signingKey = (string) config('mass_email.webhook_secret');
 
         if ($signingKey === '') {
-            return true;
-        }
-
-        $timestamp = (string) $request->input('timestamp');
-        $token = (string) $request->input('token');
-        $signature = (string) $request->input('signature');
-
-        if ($timestamp === '' || $token === '' || $signature === '') {
             return false;
         }
 
-        $hmac = hash_hmac('sha256', $timestamp . $token, $signingKey);
+        $timestamp = $request->input('signature.timestamp', $request->input('timestamp'));
+        $token = $request->input('signature.token', $request->input('token'));
+        $signature = $request->input('signature.signature', $request->input('signature'));
+
+        if ((! is_string($timestamp) && ! is_int($timestamp)) || ! is_string($token) || ! is_string($signature)
+            || (string) $timestamp === '' || $token === '' || $signature === '') {
+            return false;
+        }
+
+        $hmac = hash_hmac('sha256', (string) $timestamp . $token, $signingKey);
 
         return hash_equals($hmac, $signature);
     }

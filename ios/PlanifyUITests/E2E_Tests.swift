@@ -28,10 +28,24 @@ final class E2E_Tests: XCTestCase {
 
         let tickets = app.buttons["Tickets"]
         XCTAssertTrue(tickets.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Venues"].exists)
+        let venues = app.buttons["Venues"]
+        XCTAssertTrue(venues.exists)
+        venues.tap()
+        XCTAssertTrue(app.staticTexts["No venues yet"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["AddVenueButton"].exists)
         tickets.tap()
         XCTAssertTrue(app.staticTexts["No tickets found"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["TicketsScanButton"].exists)
+    }
+
+    func testManagerCanAddVenue() {
+        app.launch()
+
+        let venues = app.buttons["Venues"]
+        XCTAssertTrue(venues.waitForExistence(timeout: 10))
+        venues.tap()
+        XCTAssertTrue(app.buttons["AddVenueButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["AddVenueButton"].isEnabled)
     }
 
     func testPermissionFailureHidesRestrictedTabsAndOffersRetry() {
@@ -44,6 +58,35 @@ final class E2E_Tests: XCTestCase {
         XCTAssertTrue(app.buttons["Settings"].exists)
         app.buttons["Retry"].tap()
         XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 10))
+    }
+
+    func testTabletNavigationUsesRoleScopedSidebar() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "manager"
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+
+        let events = app.descendants(matching: .any)["TabletEventsNavigation"]
+        XCTAssertTrue(events.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["TabletVenuesNavigation"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["TabletTicketsNavigation"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["TabletReportsNavigation"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["TabletSettingsNavigation"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["EventsEmptyState"].waitForExistence(timeout: 10))
+    }
+
+    func testTabletSidebarHidesManagementDestinationsForScanner() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "scanner"
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+
+        let showSidebar = app.buttons["ToggleSidebar"]
+        XCTAssertTrue(showSidebar.waitForExistence(timeout: 10))
+        showSidebar.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["TabletEventsNavigation"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["TabletVenuesNavigation"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["TabletTicketsNavigation"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["TabletReportsNavigation"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["TabletSettingsNavigation"].exists)
     }
 
     func testScanTicketFromTicketsList() throws {

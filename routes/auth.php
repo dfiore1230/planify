@@ -8,8 +8,21 @@ use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Http\Controllers\Auth\SocialAuthenticationController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use Illuminate\Support\Facades\Route;
+
+Route::middleware('throttle:10,1')->group(function () {
+    Route::post('auth/{provider}/{intent}', [SocialAuthenticationController::class, 'start'])
+        ->whereIn('provider', ['google', 'apple'])
+        ->whereIn('intent', ['signup', 'login'])
+        ->name('auth.provider.start');
+    Route::get('auth/{provider}/callback', [SocialAuthenticationController::class, 'callback'])
+        ->whereIn('provider', ['google', 'apple'])
+        ->name('auth.provider.callback');
+    Route::post('auth/apple/callback', [SocialAuthenticationController::class, 'applePost'])
+        ->name('auth.apple.callback');
+});
 
 Route::middleware('guest')->group(function () {
     Route::get('sign_up', [RegisteredUserController::class, 'create'])
@@ -36,6 +49,11 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::middleware('auth')->group(function () {
+    Route::post('account/connections/{provider}/start', [SocialAuthenticationController::class, 'startLink'])
+        ->whereIn('provider', ['google', 'apple'])
+        ->middleware('throttle:10,1')
+        ->name('profile.connections.start');
+
     Route::get('verify-email', EmailVerificationPromptController::class)
                 ->name('verification.notice');
 

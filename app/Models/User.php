@@ -13,6 +13,7 @@ use Illuminate\Notifications\Notifiable;
 
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use App\Models\SystemRole;
@@ -113,7 +114,7 @@ class User extends Authenticatable implements MustVerifyEmail, CanResetPasswordC
         });
 
         static::created(function (User $user) {
-            if (! Schema::hasTable('user_roles')) {
+            if (config('app.hosted') || ! Schema::hasTable('user_roles')) {
                 return;
             }
 
@@ -188,6 +189,11 @@ class User extends Authenticatable implements MustVerifyEmail, CanResetPasswordC
     {
         return $this->belongsToMany(SystemRole::class, 'user_roles', 'user_id', 'role_id')
             ->withTimestamps();
+    }
+
+    public function identities(): HasMany
+    {
+        return $this->hasMany(UserIdentity::class);
     }
 
     public function roles()

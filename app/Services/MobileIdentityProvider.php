@@ -6,6 +6,7 @@ use App\Models\User;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -14,8 +15,33 @@ class MobileIdentityProvider
 {
     public function providers(): array
     {
-        return array_filter(config('mobile_auth.providers'), fn ($provider) =>
-            ! empty($provider['issuer']) && ! empty($provider['client_id']));
+        return array_filter(
+            config('mobile_auth.providers'),
+            fn ($provider, $name) => ! empty($provider['issuer'])
+                && ! empty($provider['client_id'])
+                && ($name !== 'apple'
+                    || (! empty($provider['team_id'])
+                        && ! empty($provider['key_id'])
+                        && ! empty($provider['private_key']))),
+            ARRAY_FILTER_USE_BOTH
+        );
+    }
+
+    public function socialProviders(): array
+    {
+        $providers = array_intersect_key($this->providers(), ['google' => true, 'apple' => true]);
+
+        if (empty($providers['google']['client_secret'])) {
+            unset($providers['google']);
+        }
+
+        if (empty($providers['apple']['team_id'])
+            || empty($providers['apple']['key_id'])
+            || empty($providers['apple']['private_key'])) {
+            unset($providers['apple']);
+        }
+
+        return $providers;
     }
 
     public function configuration(string $provider): array
@@ -42,11 +68,16 @@ class MobileIdentityProvider
             'nonce' => Str::random(64),
             'verifier' => Str::random(64),
         ];
+        $scope = match ($provider) {
+            'google' => 'openid email profile',
+            'apple' => 'openid email name',
+            default => 'openid email',
+        };
         $parameters = [
             'client_id' => $config['client_id'],
             'redirect_uri' => $redirect,
             'response_type' => 'code',
-            'scope' => 'openid email',
+            'scope' => $scope,
             'state' => $flow['state'],
             'nonce' => $flow['nonce'],
         ];
@@ -61,7 +92,15 @@ class MobileIdentityProvider
         return [$metadata['authorization_endpoint'].'?'.http_build_query($parameters), $flow];
     }
 
-    public function resolve(string $provider, string $code, string $redirect, array $flow): User
+    public function resolve(
+        string $provider,
+        string $code,
+        string $redirect,
+        array $flow,
+        ?User $linkTo = null,
+        bool $allowSignup = false,
+        bool $deferActivation = false
+    ): IdentityProviderResult
     {
         [$config, $metadata] = $this->configuration($provider);
         $secret = $config['client_secret'] ?? null;
@@ -129,37 +168,113 @@ class MobileIdentityProvider
             throw ValidationException::withMessages(['login' => 'Invalid identity provider response.']);
         }
 
-        return DB::transaction(function () use ($provider, $claims) {
+        $emailVerified = in_array($claims->email_verified ?? false, [true, 'true'], true);
+        $email = is_string($claims->email ?? null) ? Str::lower(trim($claims->email)) : null;
+
+        if ($linkTo && (! $linkTo->isActive() || ! $linkTo->hasVerifiedEmail())) {
+            throw ValidationException::withMessages([
+                'login' => 'Verify your Planify account email before connecting a sign-in provider.',
+            ]);
+        }
+
+        return DB::transaction(function () use (
+            $provider,
+            $claims,
+            $emailVerified,
+            $email,
+            $linkTo,
+            $allowSignup,
+            $deferActivation
+        ) {
             $identity = DB::table('user_identities')->where([
                 'provider' => $provider, 'issuer' => $claims->iss, 'subject' => $claims->sub,
             ])->first();
             $user = $identity ? User::find($identity->user_id) : null;
-            if (! $identity && in_array($claims->email_verified ?? false, [true, 'true'], true)
-                && is_string($claims->email ?? null)) {
-                $user = User::where('email', Str::lower($claims->email))
-                    ->whereNotNull('email_verified_at')->lockForUpdate()->first();
-                if ($user && $user->isActive()) {
-                    // A provider identity never moves to a different account automatically.
-                    $other = DB::table('user_identities')->where([
-                        'user_id' => $user->id, 'provider' => $provider, 'issuer' => $claims->iss,
-                    ])->exists();
-                    if ($other) {
-                        $user = null;
-                    } else {
-                        DB::table('user_identities')->insert([
-                            'user_id' => $user->id, 'provider' => $provider,
-                            'issuer' => $claims->iss, 'subject' => $claims->sub,
-                        ]);
-                    }
+
+            if ($identity) {
+                if (! $user) {
+                    throw ValidationException::withMessages(['login' => 'This sign-in identity is no longer available.']);
                 }
+
+                if ($linkTo && $user->id !== $linkTo->id) {
+                    throw ValidationException::withMessages([
+                        'login' => 'This provider is already connected to another Planify account.',
+                    ]);
+                }
+
+                if ($user->status === 'pending_registration' && $deferActivation) {
+                    return new IdentityProviderResult($user, true);
+                }
+
+                if (! $user->isActive()) {
+                    throw ValidationException::withMessages(['login' => 'This Planify account is inactive.']);
+                }
+
+                return new IdentityProviderResult($user, false);
             }
-            if (! $user || ! $user->isActive()) {
+
+            if (! $emailVerified || ! $email) {
                 throw ValidationException::withMessages([
-                    'login' => 'No active Planify account matches this identity. Contact your administrator.',
+                    'login' => 'The identity provider did not verify an email address for this account.',
                 ]);
             }
 
-            return $user;
+            if ($linkTo) {
+                $alreadyConnected = DB::table('user_identities')
+                    ->where('user_id', $linkTo->id)
+                    ->where('provider', $provider)
+                    ->where('issuer', $claims->iss)
+                    ->exists();
+                if ($alreadyConnected) {
+                    throw ValidationException::withMessages([
+                        'login' => 'Disconnect the existing provider account before connecting another one.',
+                    ]);
+                }
+
+                DB::table('user_identities')->insert([
+                    'user_id' => $linkTo->id,
+                    'provider' => $provider,
+                    'issuer' => $claims->iss,
+                    'subject' => $claims->sub,
+                ]);
+
+                return new IdentityProviderResult($linkTo, false);
+            }
+
+            $existingUser = User::where('email', $email)->lockForUpdate()->first();
+            if (! $allowSignup || $existingUser) {
+                throw ValidationException::withMessages([
+                    'login' => 'This provider is not linked. Sign in to your existing account and connect it from Account settings, or use Sign up to create a new account.',
+                ]);
+            }
+
+            $name = trim((string) ($claims->name ?? ''));
+            if ($name === '') {
+                $name = trim((string) ($claims->given_name ?? '').' '.(string) ($claims->family_name ?? ''));
+            }
+            if ($name === '') {
+                $name = Str::before($email, '@');
+            }
+
+            $user = User::create([
+                'name' => $name,
+                'email' => $email,
+                'password' => Hash::make(Str::random(64)),
+                'status' => $deferActivation ? 'pending_registration' : 'active',
+                'timezone' => 'America/New_York',
+                'language_code' => 'en',
+            ]);
+            $user->email_verified_at = now();
+            $user->save();
+
+            DB::table('user_identities')->insert([
+                'user_id' => $user->id,
+                'provider' => $provider,
+                'issuer' => $claims->iss,
+                'subject' => $claims->sub,
+            ]);
+
+            return new IdentityProviderResult($user, true);
         });
     }
 

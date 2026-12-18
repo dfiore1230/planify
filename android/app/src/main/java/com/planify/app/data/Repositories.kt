@@ -9,6 +9,7 @@ import com.planify.app.data.repository.MediaLibraryRepository
 import com.planify.app.data.repository.TalentRepository
 import com.planify.app.data.repository.TicketRepository
 import com.planify.app.data.repository.VenueRepository
+import com.planify.app.data.repository.EventChatRepository
 import com.planify.app.data.storage.ApiKeyStore
 
 class Repositories(
@@ -24,4 +25,5 @@ class Repositories(
     val ticketRepository = TicketRepository(httpClient)
     val checkInRepository = CheckInRepository(httpClient)
     val mediaLibraryRepository = MediaLibraryRepository(httpClient, apiKeyStore)
+    val eventChatRepository = EventChatRepository(httpClient)
 }

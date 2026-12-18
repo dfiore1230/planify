@@ -19,10 +19,18 @@
                         class="inline-flex items-center rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">
                         Templates
                     </a>
+                    @if (auth()->user()->isAdmin())
+                    <a href="{{ route('email.recovery.index') }}"
+                        class="inline-flex items-center rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">
+                        Campaign Recovery
+                    </a>
+                    @endif
+                    @if (auth()->user()->isAdmin() || auth()->user()->hasPermission('email.manage') || auth()->user()->hasPermission('email.send'))
                     <a href="{{ route('email.create') }}"
                         class="inline-flex items-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
                         New Campaign
                     </a>
+                    @endif
                 </div>
             </div>
 

@@ -603,6 +603,8 @@ return [
     'action_completed' => 'Acción completada',
     'select_action' => 'Seleccionar Acción',
     'refund' => 'Reembolsar',
+    'refund_amount_label' => 'Importe del reembolso',
+    'reports' => 'Informes',
     'mark_paid' => 'Marcar como Pagado',
     'manual_payment' => 'Pago Manual',
     'mark_paid_success' => 'Entrada marcada como pagada con éxito',

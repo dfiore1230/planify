@@ -16,6 +16,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
@@ -40,16 +41,48 @@ class SendEmailCampaignJob implements ShouldQueue
             return;
         }
 
-        if (! in_array($campaign->status, [EmailCampaign::STATUS_SCHEDULED, EmailCampaign::STATUS_SENDING], true)) {
+        if ($campaign->status !== EmailCampaign::STATUS_SCHEDULED) {
             return;
         }
 
         if ($campaign->scheduled_at && now()->lt($campaign->scheduled_at)) {
-            $this->release($campaign->scheduled_at->diffInSeconds(now()));
+            $this->release($campaign->scheduled_at);
 
             return;
         }
 
+        $claimed = EmailCampaign::query()->whereKey($campaign->id)
+            ->where('status', EmailCampaign::STATUS_SCHEDULED)
+            ->update(['status' => EmailCampaign::STATUS_SENDING]);
+
+        if (! $claimed) {
+            return;
+        }
+
+        try {
+            $this->sendCampaign($campaign, $provider, $renderer);
+        } catch (\Throwable $exception) {
+            EmailCampaign::query()->whereKey($campaign->id)
+                ->where('status', EmailCampaign::STATUS_SENDING)
+                ->update(['status' => EmailCampaign::STATUS_FAILED]);
+            Log::error('Email campaign failed', [
+                'campaign_id' => $campaign->id,
+                'error' => $exception->getMessage(),
+            ]);
+            try {
+                EmailCampaignRecipientStat::recalculate($campaign->id);
+            } catch (\Throwable $statsException) {
+                Log::error('Email campaign statistics could not be refreshed after failure', [
+                    'campaign_id' => $campaign->id,
+                    'error' => $statsException->getMessage(),
+                ]);
+            }
+            throw $exception;
+        }
+    }
+
+    private function sendCampaign(EmailCampaign $campaign, EmailProviderInterface $provider, EmailTemplateRenderer $renderer): void
+    {
         if ($campaign->lists->isEmpty()) {
             $campaign->status = EmailCampaign::STATUS_FAILED;
             $campaign->save();
@@ -58,19 +91,21 @@ class SendEmailCampaignJob implements ShouldQueue
             return;
         }
 
-        $campaign->status = EmailCampaign::STATUS_SENDING;
-        $campaign->save();
+        DB::transaction(function () use ($campaign) {
+            EmailCampaign::query()->whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            EmailCampaignRecipientStat::query()->firstOrCreate(['campaign_id' => $campaign->id]);
+        });
 
         $batchSize = (int) config('mass_email.batch_size', 500);
         $rateLimit = max((int) config('mass_email.rate_limit_per_minute', 1200), 1);
-        $sleepSeconds = ($batchSize / $rateLimit) * 60;
+        $minInterval = 60 / $rateLimit;
 
         $targetedCount = 0;
         $suppressedCount = 0;
         $acceptedCount = 0;
-        $messages = [];
         $seenEmails = [];
-        $providerUnsubscribes = [];
+        $deliveryUnknown = false;
+        $lastAttempt = null;
 
         $listIds = $campaign->lists->pluck('id')->all();
 
@@ -88,14 +123,13 @@ class SendEmailCampaignJob implements ShouldQueue
             $campaign,
             $provider,
             $renderer,
-            $batchSize,
-            $sleepSeconds,
+            $minInterval,
             &$targetedCount,
             &$suppressedCount,
             &$acceptedCount,
-            &$messages,
             &$seenEmails,
-            &$providerUnsubscribes
+            &$deliveryUnknown,
+            &$lastAttempt
         ) {
             $emails = $subscriptions
                 ->pluck('subscriber.email')
@@ -132,7 +166,6 @@ class SendEmailCampaignJob implements ShouldQueue
                 if ($campaign->email_type === EmailCampaign::TYPE_MARKETING && $subscriber->marketing_unsubscribed_at) {
                     $suppressedCount++;
                     $suppressionReason = 'marketing_unsubscribed';
-                    $providerUnsubscribes[$email] = true;
                 }
 
                 if ($campaign->email_type === EmailCampaign::TYPE_MARKETING && $suppressionReason === null) {
@@ -140,7 +173,6 @@ class SendEmailCampaignJob implements ShouldQueue
                     if ($marketingOptIn === false) {
                         $suppressedCount++;
                         $suppressionReason = 'marketing_opt_out';
-                        $providerUnsubscribes[$email] = true;
                     }
                 }
 
@@ -199,18 +231,44 @@ class SendEmailCampaignJob implements ShouldQueue
                 $recipientValues = [
                     'list_id' => $subscription->list_id,
                     'email' => $subscriber->email,
-                    'status' => $suppressionReason ? EmailCampaignRecipient::STATUS_SUPPRESSED : EmailCampaignRecipient::STATUS_ACCEPTED,
+                    'status' => $suppressionReason ? EmailCampaignRecipient::STATUS_SUPPRESSED : EmailCampaignRecipient::STATUS_UNKNOWN,
                     'suppression_reason' => $suppressionReason,
-                    'sent_at' => $suppressionReason ? null : now(),
                 ];
 
-                EmailCampaignRecipient::query()->updateOrCreate($recipientAttributes, $recipientValues);
+                $recipient = EmailCampaignRecipient::query()->firstOrCreate($recipientAttributes, $recipientValues);
+
+                if (! $recipient->wasRecentlyCreated) {
+                    if ($recipient->status === EmailCampaignRecipient::STATUS_UNKNOWN) {
+                        $deliveryUnknown = true;
+                        break;
+                    }
+                    if ($recipient->status === EmailCampaignRecipient::STATUS_RETRY) {
+                        $updated = EmailCampaignRecipient::query()->whereKey($recipient->id)
+                            ->where('status', EmailCampaignRecipient::STATUS_RETRY)
+                            ->update([
+                                'status' => $suppressionReason ? EmailCampaignRecipient::STATUS_SUPPRESSED : EmailCampaignRecipient::STATUS_UNKNOWN,
+                                'suppression_reason' => $suppressionReason,
+                            ]);
+                        if (! $updated) {
+                            $deliveryUnknown = true;
+                            break;
+                        }
+                        if ($suppressionReason) {
+                            continue;
+                        }
+                    } else {
+                        if ($recipient->status === EmailCampaignRecipient::STATUS_ACCEPTED || $recipient->sent_at) {
+                            $acceptedCount++;
+                        }
+                        continue;
+                    }
+                }
 
                 if ($suppressionReason) {
                     continue;
                 }
 
-                $messages[] = new EmailMessage(
+                $message = new EmailMessage(
                     $subscriber->email,
                     trim($subscriber->first_name . ' ' . $subscriber->last_name) ?: null,
                     $subject,
@@ -228,77 +286,81 @@ class SendEmailCampaignJob implements ShouldQueue
                     ]
                 );
 
-                if (count($messages) >= $batchSize) {
-                    $result = $provider->sendBatch($messages);
-                    $acceptedCount += $result->acceptedCount;
-                    $this->updateProviderMessageIds($campaign->id, $result->messageIds);
-                    $messages = [];
-
-                    if ($sleepSeconds > 0) {
-                        usleep((int) ($sleepSeconds * 1000000));
+                if ($lastAttempt !== null) {
+                    $remaining = $minInterval - (microtime(true) - $lastAttempt);
+                    if ($remaining > 0) {
+                        usleep((int) ceil($remaining * 1000000));
                     }
                 }
+                $currentSubscription = EmailSubscription::query()->with('subscriber')->find($subscription->id);
+                $currentSubscriber = $currentSubscription?->subscriber;
+                $noLongerEligible = ! $currentSubscriber
+                    || strtolower(trim((string) $currentSubscriber->email)) !== $email
+                    || $currentSubscription->status === EmailSubscription::STATUS_PENDING
+                    || ($campaign->email_type === EmailCampaign::TYPE_MARKETING
+                        && ($currentSubscription->status !== EmailSubscription::STATUS_SUBSCRIBED
+                            || $currentSubscriber->marketing_unsubscribed_at
+                            || ($currentSubscription->metadata['marketing_opt_in'] ?? true) === false))
+                    || EmailSuppression::query()->where('email', $email)->exists();
+                if ($noLongerEligible) {
+                    EmailCampaignRecipient::query()->whereKey($recipient->id)
+                        ->where('status', EmailCampaignRecipient::STATUS_UNKNOWN)
+                        ->update([
+                            'status' => EmailCampaignRecipient::STATUS_SUPPRESSED,
+                            'suppression_reason' => 'no_longer_eligible',
+                        ]);
+                    continue;
+                }
+                if (! EmailCampaignRecipient::query()->whereKey($recipient->id)
+                    ->where('status', EmailCampaignRecipient::STATUS_UNKNOWN)->exists()) {
+                    continue;
+                }
+                $lastAttempt = microtime(true);
+                $result = $provider->sendBatch([$message]);
+                if ($result->acceptedCount !== 1 || $result->failedCount !== 0) {
+                    $deliveryUnknown = true;
+                    Log::warning('Email campaign delivery requires manual review', [
+                        'campaign_id' => $campaign->id,
+                        'recipient_id' => $recipient->id,
+                    ]);
+                    break;
+                }
+
+                EmailCampaignRecipient::query()->whereKey($recipient->id)->update([
+                    'sent_at' => now(),
+                    'provider_message_id' => $result->messageIds[$subscriber->email] ?? null,
+                ]);
+                EmailCampaignRecipient::query()->whereKey($recipient->id)
+                    ->where('status', EmailCampaignRecipient::STATUS_UNKNOWN)
+                    ->update(['status' => EmailCampaignRecipient::STATUS_ACCEPTED]);
+                $acceptedCount++;
             }
 
-            if ($providerUnsubscribes !== []) {
-                $provider->syncSuppressions(array_keys($providerUnsubscribes), 'unsubscribe');
-                $providerUnsubscribes = [];
+            if ($deliveryUnknown) {
+                return false;
             }
         });
 
-        if ($messages !== []) {
-            $result = $provider->sendBatch($messages);
-            $acceptedCount += $result->acceptedCount;
-            $this->updateProviderMessageIds($campaign->id, $result->messageIds);
+        $stats = EmailCampaignRecipientStat::recalculate($campaign->id);
+        $recipients = EmailCampaignRecipient::query()->where('campaign_id', $campaign->id);
+
+        $pendingReview = (clone $recipients)->where('status', EmailCampaignRecipient::STATUS_RETRY)->exists();
+        if ($pendingReview) {
+            Log::warning('Email campaign has reviewed recipients no longer eligible for retry', ['campaign_id' => $campaign->id]);
         }
-
-        $stats = $campaign->stats ?: new EmailCampaignRecipientStat(['campaign_id' => $campaign->id]);
-        $stats->targeted_count = $targetedCount;
-        $stats->suppressed_count = $suppressedCount;
-        $stats->provider_accepted_count = $acceptedCount;
-        $stats->save();
-
-        $campaign->status = $targetedCount > 0 && $acceptedCount === 0
+        $onlySuppressed = $stats->targeted_count > 0
+            && $stats->provider_accepted_count === 0
+            && ! (clone $recipients)->where('status', EmailCampaignRecipient::STATUS_SKIPPED)->exists();
+        $campaign->status = $deliveryUnknown || $pendingReview || $onlySuppressed
             ? EmailCampaign::STATUS_FAILED
             : EmailCampaign::STATUS_SENT;
         $campaign->save();
 
-        Log::info('Email campaign sent', [
+        Log::info('Email campaign processing finished', [
             'campaign_id' => $campaign->id,
             'targeted' => $targetedCount,
             'suppressed' => $suppressedCount,
             'accepted' => $acceptedCount,
-        ]);
-    }
-
-    private function updateProviderMessageIds(int $campaignId, array $messageIds): void
-    {
-        foreach ($messageIds as $email => $messageId) {
-            if (! $email || ! $messageId) {
-                continue;
-            }
-
-            EmailCampaignRecipient::query()
-                ->where('campaign_id', $campaignId)
-                ->where('email', $email)
-                ->update(['provider_message_id' => $messageId]);
-        }
-    }
-
-    public function failed(\Throwable $exception): void
-    {
-        $campaign = EmailCampaign::query()->find($this->campaignId);
-
-        if (! $campaign) {
-            return;
-        }
-
-        $campaign->status = EmailCampaign::STATUS_FAILED;
-        $campaign->save();
-
-        Log::error('Email campaign failed', [
-            'campaign_id' => $campaign->id,
-            'error' => $exception->getMessage(),
         ]);
     }
 

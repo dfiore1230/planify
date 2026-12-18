@@ -25,6 +25,7 @@
 
                     <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg">
                         <div class="p-4 sm:p-6">
+                            @if ($canManage)
                             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Manage Preferences</h2>
                             <form method="POST" action="{{ route('email.subscribers.update', ['subscriber' => $subscriber->id]) }}" class="mt-4 space-y-4">
                                 @csrf
@@ -63,6 +64,7 @@
 
                                 <button type="submit" class="inline-flex items-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">Save</button>
                             </form>
+                            @endif
                         </div>
                     </div>
 
@@ -74,11 +76,13 @@
                                     <div class="rounded-md border border-gray-200 p-3 dark:border-gray-700">
                                         <div class="flex items-start justify-between gap-2">
                                             <p class="font-medium">{{ $subscription->list?->name ?? 'List' }}</p>
+                                            @if ($canManage)
                                             <form method="POST" action="{{ route('email.subscribers.remove_list', ['subscriber' => $subscriber->id, 'list' => $subscription->list_id]) }}">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="text-xs text-red-600 hover:text-red-800">Remove</button>
                                             </form>
+                                            @endif
                                         </div>
                                         <p>Status: <span class="capitalize">{{ $subscription->status }}</span></p>
                                         <p>Updated: {{ $subscription->status_updated_at ? $subscription->status_updated_at->toDateTimeString() : '—' }}</p>

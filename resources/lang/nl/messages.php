@@ -453,6 +453,8 @@ return [
     'action_completed' => 'Actie voltooid',
     'select_action' => 'Selecteer Actie',
     'refund' => 'Terugbetaling',
+    'refund_amount_label' => 'Terug te betalen bedrag',
+    'reports' => 'Rapporten',
     'mark_paid' => 'Markeer als Betaald',
     'manual_payment' => 'Handmatige Betaling',
     'mark_paid_success' => 'Ticket succesvol gemarkeerd als betaald',

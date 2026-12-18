@@ -122,6 +122,60 @@ class EventOwnershipTest extends TestCase
         $this->assertFalse($follower->fresh()->canEditEvent($event));
     }
 
+    public function test_api_partial_update_preserves_online_location_and_rejects_removing_last_location()
+    {
+        Notification::fake();
+        $owner = User::factory()->create();
+        $event = Event::factory()->create([
+            'user_id' => $owner->id,
+            'is_in_person' => false,
+            'is_online' => true,
+            'event_url' => 'https://example.test/stream',
+        ]);
+        $url = '/api/events/' . UrlUtils::encodeId($event->id);
+        $this->actingAs($owner)->patchJson($url, ['name' => 'Updated online event'])->assertOk();
+        $this->assertSame('https://example.test/stream', $event->fresh()->event_url);
+        $this->assertTrue($event->fresh()->is_online);
+        $this->patchJson($url, ['event_url' => null])->assertStatus(422);
+        $this->assertSame('https://example.test/stream', $event->fresh()->event_url);
+    }
+
+    public function test_api_partial_updates_preserve_and_transition_hybrid_locations()
+    {
+        Notification::fake();
+        $owner = User::factory()->create();
+        $venue = Role::factory()->ofType('venue')->create();
+        $host = Role::factory()->ofType('curator')->create();
+        $event = Event::factory()->create([
+            'user_id' => $owner->id,
+            'is_in_person' => true,
+            'is_online' => true,
+            'event_url' => 'https://example.test/stream',
+        ]);
+        $event->roles()->attach([$venue->id => ['is_accepted' => true], $host->id => ['is_accepted' => true]]);
+        $url = '/api/events/' . UrlUtils::encodeId($event->id);
+
+        $this->actingAs($owner)->patchJson($url, ['name' => 'Hybrid'])->assertOk();
+        $this->assertSame($venue->id, $event->fresh()->venue->id);
+        $this->assertSame('https://example.test/stream', $event->fresh()->event_url);
+        $this->assertTrue($event->fresh()->roles->contains('id', $host->id));
+
+        $this->patchJson($url, ['event_url' => null])->assertOk();
+        $this->assertNull($event->fresh()->event_url);
+        $this->assertFalse($event->fresh()->is_online);
+        $this->assertSame($venue->id, $event->fresh()->venue->id);
+
+        $this->patchJson($url, [
+            'venue_id' => null,
+            'event_url' => 'https://example.test/new-stream',
+        ])->assertOk();
+        $this->assertFalse($event->fresh()->is_in_person);
+        $this->assertTrue($event->fresh()->is_online);
+        $this->assertSame('https://example.test/new-stream', $event->fresh()->event_url);
+        $this->assertTrue($event->fresh()->roles->contains('id', $host->id));
+        $this->assertFalse($event->fresh()->roles->contains('id', $venue->id));
+    }
+
     public function test_updating_event_tickets_saves_and_redirects_to_event_view()
     {
         $owner = User::factory()->create();
@@ -221,6 +275,7 @@ class EventOwnershipTest extends TestCase
             'user_id' => $owner->id,
             'name' => 'Original',
             'venue_id' => $venue->id,
+            'is_in_person' => true,
         ]);
         $event->roles()->attach($role->id, ['is_accepted' => true]);
         $event->roles()->attach($venue->id, ['is_accepted' => true]);

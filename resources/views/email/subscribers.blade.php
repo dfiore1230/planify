@@ -27,8 +27,11 @@
                 </div>
             </div>
 
+            <x-input-error :messages="$errors->get('invite')" />
+
             <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg">
                 <div class="p-4 sm:p-6">
+                    @if ($canManage)
                     <div class="rounded-md border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900">
                         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Add Subscriber</h2>
                         <form method="POST" action="{{ route('email.subscribers.add') }}" class="mt-4 grid gap-4 lg:grid-cols-5">
@@ -72,11 +75,13 @@
                             </div>
                         </form>
                     </div>
+                    @endif
 
                     <form method="POST" action="{{ route('email.subscribers.bulk') }}" class="space-y-4"
                         x-data="{ action: 'marketing' }">
                         @csrf
                         @method('PATCH')
+                        @if ($canManage)
                         <div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                             <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                                 <div>
@@ -122,14 +127,17 @@
                             </div>
                             <button type="submit" class="inline-flex items-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Apply to selected</button>
                         </div>
+                        @endif
 
                         <div class="overflow-x-auto">
                             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                             <thead class="bg-gray-50 dark:bg-gray-900">
                                 <tr>
                                     <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                                        @if ($canManage)
                                         <input type="checkbox" id="select_all_subscribers" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
                                             onclick="document.querySelectorAll('.subscriber-select').forEach(cb => cb.checked = this.checked)">
+                                        @endif
                                     </th>
                                     <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Email</th>
                                     <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Name</th>
@@ -144,7 +152,9 @@
                                     @php($lastSubscription = $subscriber->subscriptions->sortByDesc('status_updated_at')->first())
                                     <tr>
                                         <td class="px-4 py-3 text-sm text-gray-900 dark:text-gray-100">
+                                            @if ($canManage)
                                             <input type="checkbox" name="subscriber_ids[]" value="{{ $subscriber->id }}" class="subscriber-select h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                                            @endif
                                         </td>
                                         <td class="px-4 py-3 text-sm text-gray-900 dark:text-gray-100">{{ $subscriber->email }}</td>
                                         <td class="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{{ trim($subscriber->first_name . ' ' . $subscriber->last_name) ?: '—' }}</td>

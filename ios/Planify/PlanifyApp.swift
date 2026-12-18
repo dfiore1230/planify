@@ -39,6 +39,12 @@ struct PlanifyApp: App {
                     .environmentObject(authStore)
                     .environmentObject(appSettings)
                     .environment(\.httpClient, httpClient)
+                    .onOpenURL { url in
+                        guard url.scheme == "planify",
+                              url.host == "auth",
+                              url.path == "/complete" else { return }
+                        authStore.refreshAfterBrowserSignIn()
+                    }
             }
         }
     }
@@ -71,7 +77,7 @@ struct PlanifyApp: App {
             case "/api/auth/me":
                 switch account {
                 case "manager":
-                    body = #"{"permissions":{"resources_view":true,"resources_manage":true,"tickets_scan":true}}"#
+                    body = #"{"permissions":{"resources_view":true,"resources_manage":true,"tickets_scan":true,"reports_view":true}}"#
                     status = 200
                 case "scanner":
                     body = #"{"permissions":{"resources_view":false,"resources_manage":false,"tickets_scan":true}}"#

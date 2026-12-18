@@ -90,8 +90,8 @@
                                             </td>
                                             <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500">
                                                 @php
-                                                    $usageStatus = $sale->usage_status;
-                                                    $usageClasses = $usageStatus === 'used'
+                                                    $usageStatus = $sale->display_usage_status;
+                                                    $usageClasses = $usageStatus !== 'unused'
                                                         ? 'bg-orange-100 text-orange-800'
                                                         : 'bg-green-100 text-green-800';
                                                 @endphp
@@ -222,8 +222,8 @@
                                 <div class="bg-gray-50 rounded-lg p-3">
                                     <div class="text-sm font-medium text-gray-700 mb-1">{{ __('messages.ticket_usage') }}</div>
                                     @php
-                                        $usageStatus = $sale->usage_status;
-                                        $usageClasses = $usageStatus === 'used'
+                                        $usageStatus = $sale->display_usage_status;
+                                        $usageClasses = $usageStatus !== 'unused'
                                             ? 'bg-orange-100 text-orange-800'
                                             : 'bg-green-100 text-green-800';
                                     @endphp

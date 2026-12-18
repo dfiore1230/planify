@@ -11,16 +11,19 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use App\Utils\InvoiceNinja;
+use App\Services\MobileIdentityProvider;
 
 class ProfileController extends Controller
 {
     /**
      * Display the user's profile form.
      */
-    public function edit(Request $request): View
+    public function edit(Request $request, MobileIdentityProvider $identityProvider): View
     {
         return view('profile.edit', [
             'user' => $request->user(),
+            'linkedProviders' => $request->user()->identities()->pluck('provider')->unique()->all(),
+            'socialProviders' => $identityProvider->socialProviders(),
         ]);
     }
 

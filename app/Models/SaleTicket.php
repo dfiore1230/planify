@@ -46,6 +46,13 @@ class SaleTicket extends Model
         return $this->hasBeenScanned() ? 'used' : 'unused';
     }
 
+    public function getDisplayUsageStatusAttribute(): string
+    {
+        $this->loadMissing('entries');
+        $scanned = $this->entries->whereNotNull('scanned_at')->count();
+        return $scanned === 0 ? 'unused' : ($scanned < $this->quantity ? 'partially_used' : 'used');
+    }
+
     public function sale()
     {
         return $this->belongsTo(Sale::class);

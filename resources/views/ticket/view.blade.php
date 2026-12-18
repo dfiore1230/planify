@@ -195,8 +195,8 @@
             <p class="text-[44px] leading-[0.8]">{{ __('messages.ticket') }}</p>
             @foreach ($sale->saleTickets as $saleTicket)
               @php
-                $usageStatus = $saleTicket->usage_status;
-                $usageClasses = $usageStatus === 'used'
+                $usageStatus = $saleTicket->display_usage_status;
+                $usageClasses = $usageStatus !== 'unused'
                     ? 'bg-orange-100 text-orange-800'
                     : 'bg-green-100 text-green-800';
               @endphp

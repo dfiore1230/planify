@@ -9,6 +9,7 @@
                 <a href="{{ route('email.index') }}" class="text-sm text-gray-600 hover:text-gray-900">Back to Email</a>
             </div>
 
+            @if ($canManage)
             <div class="rounded-md border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900">
                 <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Add Suppression</h2>
                 <form method="POST" action="{{ route('email.suppressions.store') }}" class="mt-4 grid gap-4 sm:grid-cols-3">
@@ -18,6 +19,7 @@
                         <input id="suppression_email" name="email" type="email" required
                             class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:bg-gray-900 dark:border-gray-700 dark:text-gray-100">
                     </div>
+                    @endif
                     <div>
                         <label class="block text-sm font-medium text-gray-700 dark:text-gray-200" for="suppression_reason">Reason</label>
                         <select id="suppression_reason" name="reason"
@@ -58,11 +60,13 @@
                                         <td class="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 capitalize">{{ $suppression->reason }}</td>
                                         <td class="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{{ $suppression->created_at?->toDateTimeString() ?? '—' }}</td>
                                         <td class="px-4 py-3 text-right text-sm">
+                                            @if ($canManage)
                                             <form method="POST" action="{{ route('email.suppressions.destroy', ['suppression' => $suppression->id]) }}">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="text-xs text-red-600 hover:text-red-800">Remove</button>
                                             </form>
+                                            @endif
                                         </td>
                                     </tr>
                                 @empty

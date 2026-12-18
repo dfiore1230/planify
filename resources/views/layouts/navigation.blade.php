@@ -10,6 +10,8 @@
         ->whereIn('roles.type', ['venue', 'curator', 'talent'])->pluck('roles.type')->all();
     $canViewSales = $navUser->hasPermission('orders.view')
         || \App\Models\Event::where('user_id', $navUser->id)->exists();
+    $canViewEventReports = app(\App\Services\Reporting\ReportingAuthorization::class)
+        ->canViewReports($navUser);
 
     $scheduleRoutes = ['role.pages'];
     $scheduleRoutes = array_values(array_filter($scheduleRoutes, function ($routeName) {
@@ -317,6 +319,17 @@
                     </a>
                 </li>
                 @endif
+                @if ($canViewEventReports)
+                <li>
+                    <a href="{{ route('reports.index') }}"
+                        class="{{ $navLinkBase }} font-semibold {{ request()->is('reports') ? $navLinkActive : $navLinkDefault }}">
+                        <svg class="sidebar-item-icon h-6 w-6 shrink-0 text-gray-400 transition-colors duration-150 group-hover:text-gray-500 dark:text-gray-400 dark:group-hover:text-gray-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 3v18h18M7 14l4-4 4 3 6-7M7 18h2m2-4h2m2 2h2m2-8h2" />
+                        </svg>
+                        <span class="sidebar-item-label">{{ __('messages.reports') }}</span>
+                    </a>
+                </li>
+                @endif
 
                 @if ($navUser->hasPermission('resources.view'))
                 <li>
@@ -350,6 +363,13 @@
         </li>
 
 
+        @if (auth()->user()->hasSystemRoleSlug('superadmin'))
+        <li>
+            <a href="{{ route('licenses.index') }}" class="{{ $navLinkBase }} -mx-2">
+                <span class="sidebar-item-label">{{ __('Organization licenses') }}</span>
+            </a>
+        </li>
+        @endif
         @if (auth()->user()->hasPermission('settings.manage'))
         <li class="mt-auto">
             <a href="{{ route('settings.index') }}"

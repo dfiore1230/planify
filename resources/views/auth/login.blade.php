@@ -1,6 +1,7 @@
 <x-auth-layout>
     <!-- Session Status -->
     <x-auth-session-status class="mb-4" :status="session('status')" />
+    <x-input-error :messages="$errors->get('login')" class="mb-4" />
 
     <form method="POST" action="{{ route('login') }}">
         @csrf
@@ -53,6 +54,22 @@
             </x-primary-button>
         </div>
     </form>
+
+    @if (count($socialProviders))
+        <div class="mt-6 border-t border-gray-200 dark:border-gray-700 pt-5">
+            <p class="mb-3 text-sm text-gray-600 dark:text-gray-400">{{ __('Or sign in with') }}</p>
+            <div class="flex flex-wrap gap-3">
+                @foreach ($socialProviders as $provider => $configuration)
+                    <form method="POST" action="{{ route('auth.provider.start', ['provider' => $provider, 'intent' => 'login']) }}">
+                        @csrf
+                        <x-secondary-button type="submit">
+                            {{ __('Continue with :provider', ['provider' => $configuration['label']]) }}
+                        </x-secondary-button>
+                    </form>
+                @endforeach
+            </div>
+        </div>
+    @endif
 
     @if (config('app.is_testing'))
     <script>

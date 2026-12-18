@@ -37,25 +37,7 @@ class LaravelMailProvider implements EmailProviderInterface
 
     public function parseWebhook(Request $request): EmailProviderWebhookResult
     {
-        $payload = $request->all();
-        $events = $payload['events'] ?? [];
-
-        $bounces = [];
-        $complaints = [];
-        $unsubscribes = [];
-
-        foreach ($events as $event) {
-            $type = $event['type'] ?? null;
-            if ($type === 'bounce') {
-                $bounces[] = $event;
-            } elseif ($type === 'complaint') {
-                $complaints[] = $event;
-            } elseif ($type === 'unsubscribe') {
-                $unsubscribes[] = $event;
-            }
-        }
-
-        return new EmailProviderWebhookResult($bounces, $complaints, $unsubscribes);
+        abort(403, 'The Laravel mail provider does not support authenticated webhooks.');
     }
 
     public function syncSuppressions(array $emails, string $reason): void
@@ -65,7 +47,7 @@ class LaravelMailProvider implements EmailProviderInterface
 
     private function sendMessage(EmailMessage $message): void
     {
-        Mail::send([], [], function ($mail) use ($message) {
+        $sent = Mail::send([], [], function ($mail) use ($message) {
             $mail->to($message->toEmail, $message->toName ?? null)
                 ->from($message->fromEmail, $message->fromName ?? null)
                 ->subject($message->subject);
@@ -75,13 +57,10 @@ class LaravelMailProvider implements EmailProviderInterface
             }
 
             if ($message->html) {
-                $mail->setBody($message->html, 'text/html');
-
-                if ($message->text) {
-                    $mail->addPart($message->text, 'text/plain');
-                }
-            } elseif ($message->text) {
-                $mail->setBody($message->text, 'text/plain');
+                $mail->html($message->html);
+            }
+            if ($message->text) {
+                $mail->text($message->text);
             }
 
             $headers = $mail->getHeaders();
@@ -94,5 +73,8 @@ class LaravelMailProvider implements EmailProviderInterface
                 $headers->addTextHeader($key, (string) $value);
             }
         });
+        if ($sent === null) {
+            throw new \RuntimeException('Laravel mail did not send the message.');
+        }
     }
 }

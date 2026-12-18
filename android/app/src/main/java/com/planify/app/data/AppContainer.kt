@@ -16,5 +16,5 @@ class AppContainer {
     val apiKeyStore: ApiKeyStore = ApiKeyStore(context)
     val httpClient: HttpClient = HttpClient(apiKeyStore)
     val repositories: Repositories = Repositories(httpClient, appSettings, apiKeyStore)
-    val themeState: ThemeState = ThemeState(instanceStore)
+    val themeState: ThemeState = ThemeState(instanceStore, appSettings)
 }

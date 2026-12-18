@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Reporting\ReportingAuthorization;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class MobileAuthController extends Controller
 {
@@ -15,6 +17,7 @@ class MobileAuthController extends Controller
         $data = $request->validate([
             'challenge' => ['required', 'regex:/^[A-Za-z0-9_-]{43}$/'],
             'device_name' => ['required', 'string', 'max:100'],
+            'platform' => ['sometimes', Rule::in(['ios', 'android'])],
         ]);
         DB::table('mobile_auth_requests')->where('expires_at', '<', now())->delete();
         $id = (string) Str::uuid();
@@ -22,6 +25,7 @@ class MobileAuthController extends Controller
             'id' => $id,
             'challenge' => $data['challenge'],
             'device_name' => $data['device_name'],
+            'platform' => $data['platform'] ?? 'web',
             'expires_at' => now()->addMinutes(10),
         ]);
 
@@ -69,7 +73,7 @@ class MobileAuthController extends Controller
         });
     }
 
-    public function me(Request $request)
+    public function me(Request $request, ReportingAuthorization $reportingAuthorization)
     {
         $user = $request->user();
         return response()->json([
@@ -78,6 +82,7 @@ class MobileAuthController extends Controller
                 'resources_view' => $user->hasPermission('resources.view'),
                 'resources_manage' => $user->hasPermission('resources.manage'),
                 'tickets_scan' => $user->hasPermission('tickets.scan'),
+                'reports_view' => $reportingAuthorization->canViewReports($user),
             ],
         ])
             ->header('Cache-Control', 'no-store');

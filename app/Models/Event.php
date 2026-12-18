@@ -217,6 +217,11 @@ class Event extends Model
     {
         return $this->hasMany(EventComment::class);
     }
+
+    public function chatMessages()
+    {
+        return $this->hasMany(EventChatMessage::class);
+    }
     
     public function venue()
     {
@@ -1120,7 +1125,7 @@ class Event extends Model
             return null;
         }
 
-        return $this->tickets->first()->quantity;
+        return $this->tickets->first(fn ($ticket) => $ticket->quantity > 0)->quantity;
     }
 
     public function getTotalTicketQuantity()

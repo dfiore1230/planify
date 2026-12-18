@@ -34,11 +34,13 @@ struct ServerFormView: View {
                 Section("Server Information") {
                     TextField("Display Name", text: $displayName)
                         .textInputAutocapitalization(.words)
+                        .textContentType(.organizationName)
                     
                     TextField("Base URL", text: $baseURL)
                         .textContentType(.URL)
                         .autocapitalization(.none)
                         .keyboardType(.URL)
+                        .submitLabel(.done)
                     
                     Picker("Environment", selection: $environment) {
                         ForEach(InstanceEnvironment.allCases, id: \.self) { env in
@@ -89,9 +91,18 @@ struct ServerFormView: View {
     
     private func saveServer() {
         errorMessage = nil
+        let trimmedDisplayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBaseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         
-        // Validate URL
-        guard let url = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+        guard !trimmedDisplayName.isEmpty else {
+            errorMessage = "Enter a display name"
+            return
+        }
+
+        guard let url = URL(string: trimmedBaseURL),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              url.host != nil else {
             errorMessage = "Invalid URL format"
             return
         }
@@ -99,7 +110,7 @@ struct ServerFormView: View {
         // Create the instance profile
         let instanceProfile = InstanceProfile(
             id: server?.id ?? UUID(),
-            displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+            displayName: trimmedDisplayName,
             baseURL: url,
             environment: environment,
             authMethod: authMethod,

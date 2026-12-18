@@ -3,15 +3,13 @@ package com.planify.app.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +28,10 @@ import androidx.navigation.NavController
 import com.planify.app.LocalInstanceStore
 import com.planify.app.LocalRepositories
 import com.planify.app.data.model.VenueDetail
+import com.planify.app.ui.components.MobileEmptyState
+import com.planify.app.ui.components.MobileErrorState
+import com.planify.app.ui.components.MobileLoadingState
+import com.planify.app.ui.components.PlanifyListCard
 
 @Composable
 fun VenueListScreen(navController: NavController, canManageResources: Boolean = false) {
@@ -39,8 +42,9 @@ fun VenueListScreen(navController: NavController, canManageResources: Boolean = 
     var items by remember { mutableStateOf<List<VenueDetail>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var retryCount by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(instance?.id) {
+    LaunchedEffect(instance?.id, retryCount) {
         if (instance == null) return@LaunchedEffect
         isLoading = true
         try {
@@ -63,24 +67,31 @@ fun VenueListScreen(navController: NavController, canManageResources: Boolean = 
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (isLoading) {
-                Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
-                    CircularProgressIndicator()
-                }
-            } else if (errorMessage != null) {
-                Text("Error: $errorMessage", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-            }
-
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(items) { venue ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { navController.navigate("venues/detail/${venue.id}") }
-                            .padding(16.dp)
-                    ) {
-                        Text(venue.name, style = MaterialTheme.typography.titleMedium)
-                        Text(venue.displayAddress, style = MaterialTheme.typography.bodySmall)
+            if (isLoading && items.isEmpty()) {
+                MobileLoadingState(message = "Loading venues...")
+            } else if (errorMessage != null && items.isEmpty()) {
+                MobileErrorState(
+                    message = errorMessage ?: "Unknown error",
+                    onRetry = { retryCount++ }
+                )
+            } else if (items.isEmpty()) {
+                MobileEmptyState(
+                    title = "No venues yet",
+                    message = if (canManageResources) "Add a venue to use in events." else "No venues are available."
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(items) { venue ->
+                        PlanifyListCard(
+                            modifier = Modifier.clickable { navController.navigate("venues/detail/${venue.id}") }
+                        ) {
+                            Text(venue.name, style = MaterialTheme.typography.titleMedium)
+                            Text(venue.displayAddress, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 data class BrandingResponse(
     val logoUrl: String?,
+    val logoDarkUrl: String?,
     val wordmarkUrl: String?,
     val primaryHex: String?,
     val secondaryHex: String?,
@@ -38,6 +39,7 @@ data class BrandingResponse(
 
             return BrandingResponse(
                 logoUrl = obj.stringAny(listOf("logo_url", "logoUrl")),
+                logoDarkUrl = obj.stringAny(listOf("logo_dark_url", "logoDarkUrl")),
                 wordmarkUrl = obj.stringAny(listOf("wordmark_url", "wordmarkUrl")),
                 primaryHex = primary,
                 secondaryHex = secondary,

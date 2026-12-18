@@ -44,6 +44,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'stripe/webhook',
             'invoiceninja/webhook/*',
             'mobile/callback/apple',
+            'auth/apple/callback',
         ]);
         
         $middleware->append(SecurityHeaders::class);

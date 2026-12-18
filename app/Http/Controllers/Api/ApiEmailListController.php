@@ -58,6 +58,13 @@ class ApiEmailListController extends Controller
         );
 
         if ($status === EmailSubscription::STATUS_PENDING) {
+            if (config('mail.disable_delivery', false)) {
+                \Illuminate\Support\Facades\Log::warning('API invite confirmation email failed: email delivery is disabled', [
+                    'list_id' => $list->id,
+                ]);
+
+                return response()->json(['error' => 'Confirmation email could not be sent. The subscription remains pending.'], 503);
+            }
             $confirmUrl = $this->buildConfirmUrl($subscriber->getKey(), $list->getKey());
             Mail::to($subscriber->email)->send(new ConfirmSubscriptionMail($confirmUrl, $list->name));
         }

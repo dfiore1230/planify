@@ -62,6 +62,29 @@
         </div>
     </div>
 
+    <dialog id="refund-dialog" class="w-full max-w-md rounded-lg border border-gray-200 p-0 shadow-xl backdrop:bg-gray-900/50">
+        <form id="refund-form" class="space-y-4 p-6">
+            <div>
+                <h2 class="text-lg font-semibold text-gray-900">{{ __('messages.refund') }}</h2>
+                <p class="mt-1 text-sm text-gray-600" id="refund-currency-timezone"></p>
+            </div>
+            <div>
+                <label for="refund-amount" class="block text-sm font-medium text-gray-700">{{ __('messages.refund_amount_label') }}</label>
+                <input id="refund-amount" name="refund_amount" type="number" min="0.001" step="0.001" required
+                    class="mt-1 block w-full rounded-md border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500">
+            </div>
+            <div>
+                <label for="refund-date" class="block text-sm font-medium text-gray-700">{{ __('messages.date') }}</label>
+                <input id="refund-date" name="refunded_at" type="datetime-local" required
+                    class="mt-1 block w-full rounded-md border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500">
+            </div>
+            <div class="flex justify-end gap-2">
+                <button type="button" id="refund-cancel" class="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">{{ __('messages.cancel') }}</button>
+                <button type="submit" class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500">{{ __('messages.refund') }}</button>
+            </div>
+        </form>
+    </dialog>
+
     <div id="sales-table">
         @include('ticket.sales_table')
     </div>
@@ -77,6 +100,7 @@ let globalFilterValue = filterInput ? filterInput.value : '';
 const selectedSales = new Set();
 const columnFilterState = {};
 let currentPage = Number(new URLSearchParams(window.location.search).get('page') || 1);
+let pendingRefundSaleId = null;
 
 const filterKeyToParam = {
     customer: 'filter_customer',
@@ -90,6 +114,38 @@ const filterKeyToParam = {
 
 initializeGlobalFilter();
 initializeSalesTableInteractions();
+initializeRefundDialog();
+
+function initializeRefundDialog() {
+    const dialog = document.getElementById('refund-dialog');
+    const form = document.getElementById('refund-form');
+    const cancelButton = document.getElementById('refund-cancel');
+
+    if (!dialog || !form || !cancelButton) {
+        return;
+    }
+
+    const localNow = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+    document.getElementById('refund-date').value = localNow;
+
+    cancelButton.addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const refundData = {
+            refund_amount: document.getElementById('refund-amount').value,
+            refunded_at: document.getElementById('refund-date').value,
+        };
+        const saleId = pendingRefundSaleId;
+        dialog.close();
+        pendingRefundSaleId = null;
+
+        if (saleId) {
+            executeAction('refund', [saleId], refundData);
+        }
+    });
+}
 
 function initializeGlobalFilter() {
     if (!filterInput) {
@@ -362,8 +418,30 @@ function updateResults(options = {}) {
         });
 }
 
-function executeAction(action, saleIds) {
+function executeAction(action, saleIds, refundData = null) {
     if (!Array.isArray(saleIds) || saleIds.length === 0) {
+        return;
+    }
+
+    if (action === 'refund' && !refundData) {
+        if (saleIds.length !== 1) {
+            alert('Refunds must be recorded one order at a time.');
+            return;
+        }
+
+        const row = Array.from(document.querySelectorAll('[data-sale-id]'))
+            .find((candidate) => candidate.dataset.saleId === saleIds[0]);
+        const dialog = document.getElementById('refund-dialog');
+        if (!row || !dialog) {
+            alert('{{ __('messages.an_error_occurred') }}');
+            return;
+        }
+
+        pendingRefundSaleId = saleIds[0];
+        document.getElementById('refund-currency-timezone').textContent =
+            `${row.dataset.saleCurrency || ''} · ${row.dataset.eventTimezone || ''}`;
+        document.getElementById('refund-amount').value = '';
+        dialog.showModal();
         return;
     }
 
@@ -371,19 +449,35 @@ function executeAction(action, saleIds) {
         return;
     }
 
-    fetch(`{{ route('sales.actions') }}`, {
+    const saleRow = action === 'refund'
+        ? Array.from(document.querySelectorAll('[data-sale-id]')).find((candidate) => candidate.dataset.saleId === saleIds[0])
+        : null;
+    const requestUrl = action === 'refund' ? saleRow?.dataset.actionUrl : `{{ route('sales.actions') }}`;
+    if (!requestUrl) {
+        alert('{{ __('messages.an_error_occurred') }}');
+        return;
+    }
+
+    const payload = action === 'refund'
+        ? { action, ...refundData }
+        : { action, sale_ids: saleIds };
+
+    fetch(requestUrl, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
             'X-Requested-With': 'XMLHttpRequest'
         },
-        body: JSON.stringify({
-            action: action,
-            sale_ids: saleIds,
-        })
+        body: JSON.stringify(payload)
     })
-        .then((response) => response.json())
+        .then(async (response) => {
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || data.error || '{{ __('messages.an_error_occurred') }}');
+            }
+            return data;
+        })
         .then((data) => {
             if (data.error) {
                 alert(data.error);
@@ -422,7 +516,7 @@ function executeAction(action, saleIds) {
         })
         .catch((error) => {
             console.error('Error:', error);
-            alert('{{ __('messages.an_error_occurred') }}');
+            alert(error.message || '{{ __('messages.an_error_occurred') }}');
         });
 }
 

@@ -40,12 +40,7 @@ class PublicEmailSubscriptionController extends Controller
 
         $status = $doubleOptIn ? EmailSubscription::STATUS_PENDING : EmailSubscription::STATUS_SUBSCRIBED;
 
-        // If delivery is disabled, skip double opt-in to avoid transport errors
-        if ($deliveryDisabled) {
-            $status = EmailSubscription::STATUS_SUBSCRIBED;
-        }
-
-        $subscription = $subscriptionService->upsertSubscription(
+        $subscriptionService->upsertSubscription(
             $subscriber,
             $list,
             $status,
@@ -54,30 +49,34 @@ class PublicEmailSubscriptionController extends Controller
             ['marketing_opt_in' => true]
         );
 
-        $finalStatus = $status;
-
         if ($status === EmailSubscription::STATUS_PENDING) {
             try {
+                if ($deliveryDisabled) {
+                    throw new \RuntimeException('Email delivery is disabled.');
+                }
                 $confirmUrl = $this->buildConfirmUrl($subscriber, $list);
                 Mail::to($subscriber->email)->send(new ConfirmSubscriptionMail($confirmUrl, $list->name));
             } catch (\Throwable $e) {
-                Log::warning('Public subscribe confirmation email skipped due to mail transport issue', [
+                Log::warning('Public subscribe confirmation email failed', [
                     'email' => $subscriber->email,
                     'list_id' => $list->id,
                     'error' => $e->getMessage(),
                 ]);
 
-                // Fail open: mark subscribed so signups work even when mail is disabled
-                $subscriptionService->markSubscriptionStatus($subscription, EmailSubscription::STATUS_SUBSCRIBED, 'system');
-                $finalStatus = EmailSubscription::STATUS_SUBSCRIBED;
+                $message = 'Confirmation email could not be sent. Please try again later.';
+                if ($request->expectsJson() || $request->wantsJson() || $request->ajax()) {
+                    return response()->json(['status' => 'error', 'message' => $message], 503);
+                }
+
+                return redirect()->back()->withErrors(['email' => $message])->withInput();
             }
         }
 
-        $message = $finalStatus === EmailSubscription::STATUS_PENDING
+        $message = $status === EmailSubscription::STATUS_PENDING
             ? 'If this email is eligible, a confirmation email will be sent shortly.'
             : 'You are subscribed. Thank you!';
 
-        $httpStatus = $finalStatus === EmailSubscription::STATUS_PENDING ? 202 : 200;
+        $httpStatus = $status === EmailSubscription::STATUS_PENDING ? 202 : 200;
 
         if ($request->expectsJson() || $request->wantsJson() || $request->ajax()) {
             return response()->json([

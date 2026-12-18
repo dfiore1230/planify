@@ -13,6 +13,7 @@ extension EnvironmentValues {
 
 struct ThemeProvider<Content: View>: View {
     @ObservedObject var instanceStore: InstanceStore
+    @ObservedObject var appSettings: AppSettings = .shared
     let content: () -> Content
 
     var body: some View {
@@ -25,5 +26,9 @@ struct ThemeProvider<Content: View>: View {
 
         return content()
             .environment(\.theme, theme)
+            .preferredColorScheme(
+                appSettings.themeMode == "dark" ? .dark :
+                    (appSettings.themeMode == "light" ? .light : nil)
+            )
     }
 }

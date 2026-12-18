@@ -751,6 +751,16 @@ class Role extends Model implements MustVerifyEmail
         return $this->plan_expires >= now()->format('Y-m-d') && $this->plan_type == 'pro';
     }
 
+    public function subscriptions()
+    {
+        return $this->hasMany(OrganizationSubscription::class);
+    }
+
+    public function entitlements()
+    {
+        return $this->hasMany(OrganizationEntitlement::class);
+    }
+
     public function isWhiteLabeled()
     {
         return false;

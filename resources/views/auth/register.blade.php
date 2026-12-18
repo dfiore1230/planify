@@ -88,6 +88,8 @@
     <form method="POST" action="{{ route('sign_up') }}">
         @csrf
 
+        <x-input-error :messages="$errors->get('login')" class="mt-4" />
+
         <input type="hidden" id="timezone" name="timezone"/>
         <input type="hidden" id="language_code" name="language_code"/>
 
@@ -232,5 +234,23 @@
                 {{ __('messages.sign_up') }}
             </x-primary-button>
         </div>
+
+        @if (count($socialProviders))
+            <div class="mt-6 border-t border-gray-200 dark:border-gray-700 pt-5">
+                <p class="mb-3 text-sm text-gray-600 dark:text-gray-400">{{ __('Or create a free attendee account with') }}</p>
+                <div class="flex flex-wrap gap-3">
+                    @foreach ($socialProviders as $provider => $configuration)
+                        <x-secondary-button
+                            type="submit"
+                            formmethod="POST"
+                            formaction="{{ route('auth.provider.start', ['provider' => $provider, 'intent' => 'signup']) }}"
+                            formnovalidate
+                        >
+                            {{ __('Continue with :provider', ['provider' => $configuration['label']]) }}
+                        </x-secondary-button>
+                    @endforeach
+                </div>
+            </div>
+        @endif
     </form>
 </x-auth-layout>

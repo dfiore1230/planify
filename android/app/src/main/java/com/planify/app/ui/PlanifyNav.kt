@@ -2,12 +2,15 @@ package com.planify.app.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,8 +22,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -40,13 +52,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
-import androidx.compose.ui.unit.dp
 import com.planify.app.ui.screens.*
 
 sealed class TabDestination(val route: String, val label: String, val icon: ImageVector) {
     object Events : TabDestination("events", "Events", Icons.Filled.CalendarToday)
     object Venues : TabDestination("venues", "Venues", Icons.Filled.LocationCity)
     object Tickets : TabDestination("tickets", "Tickets", Icons.Filled.ConfirmationNumber)
+    object Reports : TabDestination("reports", "Reports", Icons.Filled.BarChart)
     object Settings : TabDestination("settings", "Settings", Icons.Filled.Settings)
 }
 
@@ -90,6 +102,7 @@ fun PlanifyNav() {
         TabDestination.Events,
         TabDestination.Venues.takeIf { permissions?.resources_view == true },
         TabDestination.Tickets.takeIf { permissions?.resources_view == true },
+        TabDestination.Reports.takeIf { permissions?.reports_view == true },
         TabDestination.Settings
     )
     LaunchedEffect(active?.id, revision) {
@@ -99,84 +112,121 @@ fun PlanifyNav() {
         }
     }
 
-    Scaffold(
-        topBar = {
-            permissionError?.let { message ->
-                Column {
-                    Text("Unable to load permissions: $message")
-                    Button(onClick = { retryCount++ }) { Text("Retry") }
-                }
-            }
-        },
-        bottomBar = {
-            if (signedIn) {
-                BottomNavBar(navController, tabs)
-            }
-        }
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = if (active == null) "onboarding" else TabDestination.Events.route,
-            modifier = Modifier.padding(padding)
-        ) {
-            composable("onboarding") { InstanceOnboardingScreen(onAddServer = { navController.navigate("settings/add-server") }) }
-            composable(TabDestination.Events.route) {
-                if (active != null && credentials.session(active) == null && credentials.load(active) == null) {
-                    Column(Modifier.fillMaxSize().padding(24.dp)) {
-                        AccountSignIn(active)
-                        Button(onClick = { navController.navigate("settings") }) { Text("Server Settings") }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val useNavigationRail = shouldUseNavigationRail(maxWidth)
+        Scaffold(
+            topBar = {
+                permissionError?.let { message ->
+                    Column {
+                        Text("Unable to load permissions: $message")
+                        Button(onClick = { retryCount++ }) { Text("Retry") }
                     }
-                } else {
-                    EventsListScreen(navController, permissions?.resources_manage == true)
+                }
+            },
+            bottomBar = {
+                if (signedIn && !useNavigationRail) {
+                    BottomNavBar(navController, tabs)
                 }
             }
-            composable("events/detail/{eventId}") { backStack ->
-                val eventId = backStack.arguments?.getString("eventId") ?: ""
-                EventDetailScreen(navController, eventId)
-            }
-            composable("events/new") {
-                if (permissions?.resources_manage == true) EventFormScreen(navController, null)
-            }
-            composable("events/edit/{eventId}") { backStack ->
-                val eventId = backStack.arguments?.getString("eventId") ?: ""
-                EventFormScreen(navController, eventId)
-            }
+        ) { padding ->
+            Row(Modifier.fillMaxSize().padding(padding)) {
+                if (signedIn && useNavigationRail) {
+                    TabletNavigationRail(navController, tabs)
+                }
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = if (active == null) "onboarding" else TabDestination.Events.route,
+                        modifier = Modifier.fillMaxHeight().widthIn(max = tabletContentMaxWidth).fillMaxWidth()
+                    ) {
+                        composable("onboarding") {
+                            InstanceOnboardingScreen(onAddServer = { navController.navigate("settings/add-server") })
+                        }
+                        composable(TabDestination.Events.route) {
+                            if (active != null && credentials.session(active) == null && credentials.load(active) == null) {
+                                Column(Modifier.fillMaxSize().padding(24.dp)) {
+                                    AccountSignIn(active)
+                                    Button(onClick = { navController.navigate("settings") }) { Text("Server Settings") }
+                                }
+                            } else {
+                                EventsListScreen(navController, permissions?.resources_manage == true)
+                            }
+                        }
+                        composable("events/detail/{eventId}") { backStack ->
+                            val eventId = backStack.arguments?.getString("eventId") ?: ""
+                            EventDetailScreen(navController, eventId)
+                        }
+                        composable("events/chat/{eventId}") { backStack ->
+                            val eventId = backStack.arguments?.getString("eventId") ?: ""
+                            EventChatScreen(eventId)
+                        }
+                        composable("events/new") {
+                            if (permissions?.resources_manage == true) EventFormScreen(navController, null)
+                        }
+                        composable("events/edit/{eventId}") { backStack ->
+                            val eventId = backStack.arguments?.getString("eventId") ?: ""
+                            EventFormScreen(navController, eventId)
+                        }
 
-            composable(TabDestination.Venues.route) {
-                if (permissions?.resources_view == true) VenueListScreen(navController, permissions?.resources_manage == true)
-            }
-            composable("venues/detail/{venueId}") { backStack ->
-                val id = backStack.arguments?.getString("venueId") ?: "0"
-                if (permissions?.resources_view == true) VenueDetailScreen(navController, id.toInt(), permissions?.resources_manage == true)
-            }
-            composable("venues/new") {
-                if (permissions?.resources_manage == true) VenueFormScreen(navController, null)
-            }
-            composable("venues/edit/{venueId}") { backStack ->
-                val id = backStack.arguments?.getString("venueId") ?: "0"
-                if (permissions?.resources_manage == true) VenueFormScreen(navController, id.toInt())
-            }
+                        composable(TabDestination.Venues.route) {
+                            if (permissions?.resources_view == true) {
+                                VenueListScreen(navController, permissions?.resources_manage == true)
+                            }
+                        }
+                        composable("venues/detail/{venueId}") { backStack ->
+                            val id = backStack.arguments?.getString("venueId") ?: "0"
+                            if (permissions?.resources_view == true) {
+                                VenueDetailScreen(navController, id.toInt(), permissions?.resources_manage == true)
+                            }
+                        }
+                        composable("venues/new") {
+                            if (permissions?.resources_manage == true) VenueFormScreen(navController, null)
+                        }
+                        composable("venues/edit/{venueId}") { backStack ->
+                            val id = backStack.arguments?.getString("venueId") ?: "0"
+                            if (permissions?.resources_manage == true) VenueFormScreen(navController, id.toInt())
+                        }
 
-            composable(TabDestination.Tickets.route) { if (permissions?.resources_view == true) TicketListScreen(navController) }
-            composable("tickets/detail/{ticketId}") { backStack ->
-                val id = backStack.arguments?.getString("ticketId") ?: "0"
-                if (permissions?.resources_view == true) TicketDetailScreen(navController, id.toInt(), permissions?.resources_manage == true)
-            }
+                        composable(TabDestination.Tickets.route) {
+                            if (permissions?.resources_view == true) TicketListScreen(navController)
+                        }
+                        composable(TabDestination.Reports.route) {
+                            if (permissions?.reports_view == true) ReportsScreen()
+                        }
+                        composable("tickets/detail/{ticketId}") { backStack ->
+                            val id = backStack.arguments?.getString("ticketId") ?: "0"
+                            if (permissions?.resources_view == true) {
+                                TicketDetailScreen(navController, id.toInt(), permissions?.resources_manage == true)
+                            }
+                        }
 
-            composable(TabDestination.Settings.route) { SettingsScreen(navController) }
-            composable("settings/add-server") { ServerFormScreen(navController, null) }
-            composable("settings/edit-server/{serverId}") { backStack ->
-                val id = backStack.arguments?.getString("serverId") ?: ""
-                ServerFormScreen(navController, id)
-            }
+                        composable(TabDestination.Settings.route) { SettingsScreen(navController) }
+                        composable("settings/add-server") {
+                            ServerFormScreen(navController, null)
+                        }
+                        composable("settings/edit-server/{serverId}") { backStack ->
+                            val id = backStack.arguments?.getString("serverId") ?: ""
+                            ServerFormScreen(navController, id)
+                        }
 
-            composable("scanner/{eventId}") { backStack ->
-                val eventId = backStack.arguments?.getString("eventId") ?: ""
-                QRScannerScreen(navController, eventId)
+                        composable("scanner/{eventId}") { backStack ->
+                            val eventId = backStack.arguments?.getString("eventId") ?: ""
+                            QRScannerScreen(navController, eventId)
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+internal fun shouldUseNavigationRail(availableWidth: Dp): Boolean =
+    availableWidth >= 600.dp
+
+internal val tabletContentMaxWidth: Dp = 1200.dp
 
 @Composable
 private fun BottomNavBar(navController: NavHostController, tabs: List<TabDestination>) {
@@ -186,7 +236,7 @@ private fun BottomNavBar(navController: NavHostController, tabs: List<TabDestina
     NavigationBar {
         tabs.forEach { tab ->
             NavigationBarItem(
-                selected = currentRoute == tab.route,
+                selected = currentRoute == tab.route || currentRoute?.startsWith("${tab.route}/") == true,
                 onClick = {
                     navController.navigate(tab.route) {
                         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -196,6 +246,30 @@ private fun BottomNavBar(navController: NavHostController, tabs: List<TabDestina
                 },
                 icon = { androidx.compose.material3.Icon(tab.icon, contentDescription = tab.label) },
                 label = { Text(tab.label) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TabletNavigationRail(navController: NavHostController, tabs: List<TabDestination>) {
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+
+    NavigationRail {
+        tabs.forEach { tab ->
+            NavigationRailItem(
+                selected = currentRoute == tab.route || currentRoute?.startsWith("${tab.route}/") == true,
+                onClick = {
+                    navController.navigate(tab.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                icon = { androidx.compose.material3.Icon(tab.icon, contentDescription = tab.label) },
+                label = { Text(tab.label) },
+                alwaysShowLabel = false
             )
         }
     }

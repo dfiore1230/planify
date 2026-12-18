@@ -605,6 +605,8 @@ return [
     'action_completed' => 'Aktion abgeschlossen',
     'select_action' => 'Aktion auswählen',
     'refund' => 'Rückerstattung',
+    'refund_amount_label' => 'Rückerstattungsbetrag',
+    'reports' => 'Berichte',
     'mark_paid' => 'Als bezahlt markieren',
     'manual_payment' => 'Manuelle Zahlung',
     'mark_paid_success' => 'Ticket erfolgreich als bezahlt markiert',

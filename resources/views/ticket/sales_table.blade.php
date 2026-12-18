@@ -28,7 +28,6 @@
                     <option value="mark_used">{{ __('messages.mark_tickets_as_used') }}</option>
                     <option value="mark_unused">{{ __('messages.mark_tickets_as_unused') }}</option>
                     <option value="cancel">{{ __('messages.cancel') }}</option>
-                    <option value="refund">{{ __('messages.refund') }}</option>
                     <option value="delete">{{ __('messages.delete') }}</option>
                 </select>
 
@@ -170,7 +169,7 @@
                         </thead>
                         <tbody class="divide-y divide-gray-200 bg-white">
                             @foreach ($sales as $sale)
-                            <tr class="bg-white hover:bg-gray-50 transition-colors duration-150" data-sale-id="{{ \App\Utils\UrlUtils::encodeId($sale->id) }}">
+                            <tr class="bg-white hover:bg-gray-50 transition-colors duration-150" data-sale-id="{{ \App\Utils\UrlUtils::encodeId($sale->id) }}" data-action-url="{{ route('sales.action', ['sale_id' => \App\Utils\UrlUtils::encodeId($sale->id)]) }}" data-sale-currency="{{ $sale->event->ticket_currency_code }}" data-event-timezone="{{ $sale->event->getEventTimezone() }}">
                                 <td class="whitespace-nowrap py-4 pl-4 pr-3 text-sm text-gray-900 sm:pl-6">
                                     <input type="checkbox" value="{{ \App\Utils\UrlUtils::encodeId($sale->id) }}" class="sale-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
                                 </td>
@@ -189,8 +188,8 @@
                                     <div class="flex flex-col gap-1">
                                         @foreach ($sale->saleTickets as $saleTicket)
                                             @php
-                                                $ticketUsageStatus = $saleTicket->usage_status;
-                                                $ticketUsageClasses = $ticketUsageStatus === 'used'
+                                                $ticketUsageStatus = $saleTicket->display_usage_status;
+                                                $ticketUsageClasses = $ticketUsageStatus !== 'unused'
                                                     ? 'bg-orange-100 text-orange-800'
                                                     : 'bg-green-100 text-green-800';
                                             @endphp
@@ -259,8 +258,8 @@
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500">
                                     @php
-                                        $usageStatus = $sale->usage_status;
-                                        $usageClasses = $usageStatus === 'used'
+                                        $usageStatus = $sale->display_usage_status;
+                                        $usageClasses = $usageStatus !== 'unused'
                                             ? 'bg-orange-100 text-orange-800'
                                             : 'bg-green-100 text-green-800';
                                     @endphp
@@ -463,8 +462,8 @@
                 <div class="bg-gray-50 rounded-lg p-3">
                     <div class="text-sm font-medium text-gray-700 mb-1">{{ __('messages.ticket_usage') }}</div>
                     @php
-                        $usageStatus = $sale->usage_status;
-                        $usageClasses = $usageStatus === 'used'
+                        $usageStatus = $sale->display_usage_status;
+                        $usageClasses = $usageStatus !== 'unused'
                             ? 'bg-orange-100 text-orange-800'
                             : 'bg-green-100 text-green-800';
                     @endphp
@@ -479,8 +478,8 @@
                     <div class="space-y-2">
                         @foreach ($sale->saleTickets as $saleTicket)
                             @php
-                                $ticketUsageStatus = $saleTicket->usage_status;
-                                $ticketUsageClasses = $ticketUsageStatus === 'used'
+                                $ticketUsageStatus = $saleTicket->display_usage_status;
+                                $ticketUsageClasses = $ticketUsageStatus !== 'unused'
                                     ? 'bg-orange-100 text-orange-800'
                                     : 'bg-green-100 text-green-800';
                             @endphp

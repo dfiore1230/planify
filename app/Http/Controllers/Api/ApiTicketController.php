@@ -11,13 +11,15 @@ use App\Models\EventRole;
 use App\Utils\UrlUtils;
 use Illuminate\Support\Str;
 use Stripe\StripeClient;
-use App\Models\Ticket;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use App\Notifications\TicketSaleNotification;
 use App\Utils\NotificationUtils;
 use Carbon\Carbon;
 use App\Services\StripePaymentService;
+use App\Services\Reporting\SaleRefundService;
+use App\Services\OrganizationEntitlementService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 class ApiTicketController extends Controller
 {
@@ -119,7 +121,7 @@ class ApiTicketController extends Controller
         ], 200, [], JSON_PRETTY_PRINT);
     }
 
-    public function update(Request $request, $sale_id)
+    public function update(Request $request, $sale_id, SaleRefundService $refundService)
     {
         $decoded = UrlUtils::decodeId($sale_id);
         $id = $decoded ?? $sale_id;
@@ -139,6 +141,8 @@ class ApiTicketController extends Controller
             'action' => ['nullable', 'string', 'in:mark_paid,mark_unpaid,refund,cancel,delete,mark_used,mark_unused'],
             'name' => ['sometimes', 'string', 'max:255'],
             'email' => ['sometimes', 'string', 'email', 'max:255'],
+            'refund_amount' => ['required_if:action,refund', 'numeric', 'gt:0', 'decimal:0,3', 'max:9999999999.999'],
+            'refunded_at' => ['required_if:action,refund', 'date'],
         ]);
 
         if (! empty($validated['name']) || ! empty($validated['email'])) {
@@ -149,7 +153,7 @@ class ApiTicketController extends Controller
         if (! empty($validated['action'])) {
             $action = $validated['action'];
             $previousStatus = $sale->status;
-            $restockStatuses = ['refunded', 'cancelled', 'expired', 'deleted'];
+            $restockStatuses = ['cancelled', 'expired', 'deleted'];
 
             switch ($action) {
                 case 'mark_paid':
@@ -161,7 +165,12 @@ class ApiTicketController extends Controller
                     $sale = Sale::findOrFail($id);
                     break;
                 case 'refund':
-                    Sale::where('id', $sale->id)->update(['status' => 'refunded']);
+                    $refundService->recordManual(
+                        $sale,
+                        $user,
+                        (string) $validated['refund_amount'],
+                        (string) $validated['refunded_at']
+                    );
                     $sale = Sale::findOrFail($id);
                     break;
                 case 'cancel':
@@ -372,6 +381,13 @@ class ApiTicketController extends Controller
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
+        if (! app(OrganizationEntitlementService::class)->canCollectPayments($event)) {
+            return response()->json([
+                'error' => 'Payment collection is not enabled for this organization',
+                'code' => 'payment_entitlement_required',
+            ], 402);
+        }
+
         $host = app(StripePaymentService::class)->accountForEvent($event);
         if (! $host) {
             return response()->json(['error' => 'The host has not completed Stripe account setup'], 422);
@@ -423,7 +439,7 @@ class ApiTicketController extends Controller
         return response()->json(['data' => ['url' => $session->url, 'id' => $session->id]], 201, [], JSON_PRETTY_PRINT);
     }
 
-    public function createSale(Request $request, $subdomain)
+    public function createSale(Request $request, $event_id)
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -434,7 +450,7 @@ class ApiTicketController extends Controller
             'marketing_opt_in' => ['nullable', 'boolean'],
         ]);
 
-        $event = Event::where('subdomain', $subdomain)->firstOrFail();
+        $event = Event::findOrFail(UrlUtils::decodeId($event_id));
 
         // If the event is password protected, require password match
         if ($event->hasPassword()) {
@@ -444,51 +460,49 @@ class ApiTicketController extends Controller
             }
         }
 
-        // Basic ticket availability check (mirrors web logic minimally)
-        foreach ($validated['tickets'] as $ticketHash => $quantity) {
-            if ($quantity <= 0) continue;
-            $ticketId = UrlUtils::decodeId($ticketHash);
-            $ticketModel = Ticket::findOrFail($ticketId);
-            // If a ticket has limited quantity, ensure enough remain
-            if ($ticketModel->quantity > 0) {
-                $sold = $ticketModel->sold ? json_decode($ticketModel->sold, true) : [];
-                $soldCount = $sold[$validated['event_date']] ?? 0;
-                $remaining = $ticketModel->quantity - $soldCount;
-                if ($quantity > $remaining) {
-                    return response()->json(['error' => 'Tickets not available'], 422);
+        $sale = app(\App\Services\TicketInventory::class)->reserve(
+            $event, $validated['tickets'], $validated['event_date'],
+            function ($event, $quantities) use ($validated) {
+                if (! app(OrganizationEntitlementService::class)->canReserveTickets($event, $quantities)) {
+                    throw new HttpResponseException(response()->json([
+                        'error' => 'Payment collection is not enabled for this organization',
+                        'code' => 'payment_entitlement_required',
+                    ], 402));
                 }
+
+                $sale = new Sale();
+                $sale->name = $validated['name'];
+                $sale->email = $validated['email'];
+                $sale->event_id = $event->id;
+                $sale->user_id = auth()->id() ?: null;
+                $sale->secret = strtolower(Str::random(32));
+                $sale->payment_method = $event->payment_method;
+                $sale->event_date = $validated['event_date'];
+                $sale->subdomain = $event->getGuestUrlData()['subdomain'];
+                $sale->marketing_opt_in = (bool) ($validated['marketing_opt_in'] ?? false);
+                $sale->save();
+
+                foreach ($quantities as $ticketId => $quantity) {
+                    $saleTicket = $sale->saleTickets()->create([
+                        'sale_id' => $sale->id,
+                        'ticket_id' => $ticketId,
+                        'quantity' => $quantity,
+                    ]);
+                    $entries = [];
+                    for ($seat = 1; $seat <= $quantity; $seat++) {
+                        $entries[] = ['seat_number' => $seat, 'secret' => strtolower(Str::random(32))];
+                    }
+                    $saleTicket->entries()->createMany($entries);
+                }
+
+                $sale->payment_amount = $sale->calculateTotal();
+                $sale->save();
+                return $sale;
             }
+        );
+        if (! $sale) {
+            return response()->json(['error' => 'Tickets not available'], 422);
         }
-
-        $sale = new Sale();
-        $sale->name = $validated['name'];
-        $sale->email = $validated['email'];
-        $sale->event_id = $event->id;
-        $sale->user_id = auth()->id() ?: null;
-        $sale->secret = strtolower(Str::random(32));
-        $sale->payment_method = $event->payment_method;
-        $sale->event_date = $validated['event_date'];
-        $sale->marketing_opt_in = (bool) ($validated['marketing_opt_in'] ?? false);
-        $sale->save();
-
-        foreach ($validated['tickets'] as $ticketHash => $quantity) {
-            if ($quantity <= 0) continue;
-            $ticketId = UrlUtils::decodeId($ticketHash);
-            $saleTicket = $sale->saleTickets()->create([
-                'sale_id' => $sale->id,
-                'ticket_id' => $ticketId,
-                'quantity' => $quantity,
-            ]);
-
-            $entries = [];
-            for ($seat = 1; $seat <= $quantity; $seat++) {
-                $entries[] = ['seat_number' => $seat, 'secret' => strtolower(Str::random(32))];
-            }
-            $saleTicket->entries()->createMany($entries);
-        }
-
-        $sale->payment_amount = $sale->calculateTotal();
-        $sale->save();
 
         // Dispatch notifications (similar to web flow)
         $sale->loadMissing(['saleTickets.ticket', 'event.roles.members', 'event.venue.members', 'event.creatorRole.members', 'event.user']);

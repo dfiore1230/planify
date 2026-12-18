@@ -19,7 +19,7 @@ struct VenueListView: View {
             Group {
                 if let instance = instanceStore.activeInstance {
                     content(for: instance)
-                } else if canManageResources {
+                } else {
                     missingInstanceView
                 }
             }
@@ -28,10 +28,11 @@ struct VenueListView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if isLoading {
                         ProgressView()
-                    } else {
+                    } else if canManageResources {
                         Button(action: { showingAddVenue = true }) {
                             Image(systemName: "plus")
                         }
+                        .accessibilityIdentifier("AddVenueButton")
                         .disabled(instanceStore.activeInstance == nil)
                     }
                 }
@@ -153,7 +154,7 @@ struct VenueListView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("No venues yet")
                 .font(.headline)
-            Text("Add venues for \(instance.displayName).")
+            Text(canManageResources ? "Add venues for \(instance.displayName)." : "No venues are available for \(instance.displayName).")
                 .foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

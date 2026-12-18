@@ -8,6 +8,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class EmailCampaignRecipient extends Model
 {
     public const STATUS_ACCEPTED = 'accepted';
+    public const STATUS_UNKNOWN = 'unknown';
+    public const STATUS_RETRY = 'retry';
+    public const STATUS_SKIPPED = 'skipped';
     public const STATUS_SUPPRESSED = 'suppressed';
     public const STATUS_BOUNCED = 'bounced';
     public const STATUS_COMPLAINT = 'complaint';

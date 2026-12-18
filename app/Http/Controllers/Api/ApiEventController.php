@@ -341,6 +341,8 @@ class ApiEventController extends Controller
             'venue_id' => 'sometimes|nullable|string',
             'venue_address1' => 'sometimes|nullable|string',
             'event_url' => 'sometimes|nullable|url',
+            'is_in_person' => 'sometimes|boolean',
+            'is_online' => 'sometimes|boolean',
             'members' => 'sometimes|array',
             'curators' => 'sometimes|array',
             'hosts' => 'sometimes|array',
@@ -357,9 +359,19 @@ class ApiEventController extends Controller
             $request->merge(['curators' => $request->hosts]);
         }
         
-        // Validate that at least one location type is present (venue or online)
-        $hasVenue = $request->filled('venue_id') || $request->filled('venue_address1') || $event->venue_id;
-        $hasEventUrl = $request->filled('event_url') || ($event->event_url && !$request->has('event_url'));
+        $input = $request->all();
+        $hasVenueInput = array_key_exists('venue_id', $input) || array_key_exists('venue_address1', $input);
+        $hasUrlInput = array_key_exists('event_url', $input);
+        $isInPerson = array_key_exists('is_in_person', $input)
+            ? $request->boolean('is_in_person')
+            : ($hasVenueInput ? ($request->filled('venue_id') || $request->filled('venue_address1')) : $event->is_in_person);
+        $isOnline = array_key_exists('is_online', $input)
+            ? $request->boolean('is_online')
+            : ($hasUrlInput ? $request->filled('event_url') : $event->is_online);
+        $hasVenue = $isInPerson && ($hasVenueInput
+            ? ($request->filled('venue_id') || $request->filled('venue_address1'))
+            : (bool) ($event->venue || $event->venue_address1));
+        $hasEventUrl = $isOnline && ($hasUrlInput ? $request->filled('event_url') : (bool) $event->event_url);
         
         if (!$hasVenue && !$hasEventUrl) {
             return response()->json([
@@ -367,6 +379,7 @@ class ApiEventController extends Controller
                 'message' => 'Event must have either a venue (venue_id or venue_address1) or an event_url'
             ], 422);
         }
+        $request->merge(['is_in_person' => $isInPerson, 'is_online' => $isOnline]);
 
         // Handle flyer image removal
         if ($request->has('flyer_image_url') && $request->input('flyer_image_url') === null) {

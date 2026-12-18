@@ -96,7 +96,7 @@ class SendGridProvider implements EmailProviderInterface
     {
         if (! $this->verifyWebhookSignature($request)) {
             Log::warning('SendGrid webhook signature verification failed');
-            return new EmailProviderWebhookResult([], [], []);
+            abort(401, 'Invalid email webhook signature.');
         }
 
         $events = $request->all();
@@ -115,17 +115,20 @@ class SendGridProvider implements EmailProviderInterface
 
             $type = $event['event'] ?? null;
             $payload = [
+                'replay_key' => isset($event['sg_event_id']) && is_string($event['sg_event_id']) && $event['sg_event_id'] !== ''
+                    ? hash('sha256', 'sendgrid:' . $event['sg_event_id'])
+                    : EmailProviderWebhookResult::eventReplayKey('sendgrid', $event),
                 'email' => $event['email'] ?? null,
-                'campaign_id' => $event['custom_args']['campaign_id'] ?? null,
-                'list_id' => $event['custom_args']['list_id'] ?? null,
+                'campaign_id' => $event['campaign_id'] ?? $event['custom_args']['campaign_id'] ?? null,
+                'list_id' => $event['list_id'] ?? $event['custom_args']['list_id'] ?? null,
             ];
 
-            if (in_array($type, ['bounce', 'blocked', 'dropped', 'deferred'], true)) {
+            if ($type === 'bounce' && ($event['type'] ?? null) === 'bounce') {
                 $bounces[] = $payload;
             } elseif ($type === 'spamreport') {
                 $complaints[] = $payload;
             } elseif (in_array($type, ['unsubscribe', 'group_unsubscribe'], true)) {
-                $payload['unsubscribe_all'] = empty($payload['list_id']);
+                $payload['unsubscribe_all'] = $type === 'unsubscribe' || empty($payload['list_id']);
                 $unsubscribes[] = $payload;
             }
         }
@@ -154,7 +157,7 @@ class SendGridProvider implements EmailProviderInterface
             : ['recipient_emails' => $emails];
 
         try {
-            Http::withToken($apiKey)->acceptJson()->post($endpoint, $payload);
+            Http::withToken($apiKey)->acceptJson()->post($endpoint, $payload)->throw();
         } catch (\Throwable $e) {
             Log::warning('SendGrid suppression sync failed', ['error' => $e->getMessage()]);
         }
@@ -177,6 +180,7 @@ class SendGridProvider implements EmailProviderInterface
                 || $message->html !== $first->html
                 || $message->text !== $first->text
                 || $message->headers !== $first->headers
+                || ($message->metadata['email_type'] ?? null) !== ($first->metadata['email_type'] ?? null)
             ) {
                 return false;
             }
@@ -199,12 +203,15 @@ class SendGridProvider implements EmailProviderInterface
                     ],
                 ],
                 'subject' => $message->subject,
-                'headers' => $message->headers,
-                'custom_args' => $message->metadata,
             ];
 
-            if (! empty($message->metadata['email_type'])) {
-                $personalization['categories'] = [$message->metadata['email_type']];
+            $headers = $this->stringValues($message->headers);
+            $customArgs = $this->stringValues($message->metadata);
+            if ($headers !== []) {
+                $personalization['headers'] = $headers;
+            }
+            if ($customArgs !== []) {
+                $personalization['custom_args'] = $customArgs;
             }
 
             $personalizations[] = $personalization;
@@ -218,6 +225,10 @@ class SendGridProvider implements EmailProviderInterface
             ],
             'content' => [],
         ];
+
+        if (! empty($first->metadata['email_type'])) {
+            $payload['categories'] = [(string) $first->metadata['email_type']];
+        }
 
         if ($first->replyTo) {
             $payload['reply_to'] = ['email' => $first->replyTo];
@@ -274,12 +285,15 @@ class SendGridProvider implements EmailProviderInterface
                 ],
             ],
             'subject' => $message->subject,
-            'headers' => $message->headers,
-            'custom_args' => $message->metadata,
         ];
 
-        if (! empty($message->metadata['email_type'])) {
-            $personalization['categories'] = [$message->metadata['email_type']];
+        $headers = $this->stringValues($message->headers);
+        $customArgs = $this->stringValues($message->metadata);
+        if ($headers !== []) {
+            $personalization['headers'] = $headers;
+        }
+        if ($customArgs !== []) {
+            $personalization['custom_args'] = $customArgs;
         }
 
         $payload = [
@@ -290,6 +304,10 @@ class SendGridProvider implements EmailProviderInterface
             ],
             'content' => $content,
         ];
+
+        if (! empty($message->metadata['email_type'])) {
+            $payload['categories'] = [(string) $message->metadata['email_type']];
+        }
 
         if ($message->replyTo) {
             $payload['reply_to'] = ['email' => $message->replyTo];
@@ -306,17 +324,17 @@ class SendGridProvider implements EmailProviderInterface
         return $payload;
     }
 
+    private function stringValues(array $values): array
+    {
+        return array_map('strval', array_filter($values, static fn ($value) => $value !== null && $value !== ''));
+    }
+
     private function verifyWebhookSignature(Request $request): bool
     {
-        $publicKey = (string) config('mass_email.webhook_public_key');
+        $publicKey = trim((string) config('mass_email.webhook_public_key'));
 
-        if ($publicKey === '') {
-            return true;
-        }
-
-        if (! function_exists('sodium_crypto_sign_verify_detached')) {
-            Log::warning('SendGrid webhook verification skipped because libsodium is unavailable');
-            return true;
+        if ($publicKey === '' || ! function_exists('openssl_verify')) {
+            return false;
         }
 
         $signature = $request->header('X-Twilio-Email-Event-Webhook-Signature');
@@ -328,16 +346,27 @@ class SendGridProvider implements EmailProviderInterface
 
         $signedPayload = $timestamp . $request->getContent();
         $signatureBytes = base64_decode($signature, true);
-        $publicKeyBytes = base64_decode($publicKey, true);
-
-        if ($signatureBytes === false || $publicKeyBytes === false) {
+        if ($signatureBytes === false) {
             return false;
         }
 
-        if (strlen($signatureBytes) !== SODIUM_CRYPTO_SIGN_BYTES) {
+        if (! str_contains($publicKey, '-----BEGIN PUBLIC KEY-----')) {
+            if (base64_decode($publicKey, true) === false) {
+                return false;
+            }
+            $publicKey = "-----BEGIN PUBLIC KEY-----\n" . chunk_split($publicKey, 64, "\n") . "-----END PUBLIC KEY-----\n";
+        }
+
+        $key = openssl_pkey_get_public($publicKey);
+        if ($key === false) {
             return false;
         }
 
-        return sodium_crypto_sign_verify_detached($signatureBytes, $signedPayload, $publicKeyBytes);
+        $details = openssl_pkey_get_details($key);
+        if ($details === false || $details['type'] !== OPENSSL_KEYTYPE_EC) {
+            return false;
+        }
+
+        return openssl_verify($signedPayload, $signatureBytes, $key, OPENSSL_ALGO_SHA256) === 1;
     }
 }

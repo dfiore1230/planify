@@ -117,7 +117,7 @@ class MailchimpProvider implements EmailProviderInterface
     {
         if (! $this->verifyWebhookSignature($request)) {
             Log::warning('Mailchimp webhook signature verification failed');
-            return new EmailProviderWebhookResult([], [], []);
+            abort(401, 'Invalid email webhook signature.');
         }
 
         $eventsPayload = $request->input('mandrill_events');
@@ -128,10 +128,6 @@ class MailchimpProvider implements EmailProviderInterface
             if (is_array($decoded)) {
                 $events = $decoded;
             }
-        } elseif (is_array($eventsPayload)) {
-            $events = $eventsPayload;
-        } elseif (is_array($request->all())) {
-            $events = $request->all();
         }
 
         $bounces = [];
@@ -148,12 +144,13 @@ class MailchimpProvider implements EmailProviderInterface
             $metadata = is_array($msg) ? ($msg['metadata'] ?? []) : [];
 
             $payload = [
+                'replay_key' => EmailProviderWebhookResult::eventReplayKey('mailchimp', $event),
                 'email' => $msg['email'] ?? $event['email'] ?? null,
                 'campaign_id' => $metadata['campaign_id'] ?? null,
                 'list_id' => $metadata['list_id'] ?? null,
             ];
 
-            if (in_array($type, ['hard_bounce', 'soft_bounce', 'reject', 'defer'], true)) {
+            if ($type === 'hard_bounce') {
                 $bounces[] = $payload;
             } elseif ($type === 'spam') {
                 $complaints[] = $payload;
@@ -182,7 +179,7 @@ class MailchimpProvider implements EmailProviderInterface
                     'key' => $apiKey,
                     'email' => $email,
                     'comment' => $reason,
-                ]);
+                ])->throw();
             } catch (\Throwable $e) {
                 Log::warning('Mailchimp suppression sync failed', [
                     'email' => $email,
@@ -292,10 +289,10 @@ class MailchimpProvider implements EmailProviderInterface
 
     private function verifyWebhookSignature(Request $request): bool
     {
-        $apiKey = (string) config('mass_email.api_key');
+        $apiKey = (string) config('mass_email.webhook_secret');
 
-        if ($apiKey === '') {
-            return true;
+        if ($apiKey === '' || ! is_string($request->input('mandrill_events'))) {
+            return false;
         }
 
         $signature = $request->header('X-Mandrill-Signature');
@@ -310,9 +307,10 @@ class MailchimpProvider implements EmailProviderInterface
         $payload = $request->url();
 
         foreach ($params as $key => $value) {
-            if (is_scalar($value)) {
-                $payload .= $key . $value;
+            if (! is_scalar($value)) {
+                return false;
             }
+            $payload .= $key . $value;
         }
 
         $hash = hash_hmac('sha1', $payload, $apiKey, true);

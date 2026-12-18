@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use App\Models\User;
@@ -12,6 +13,7 @@ use App\Models\Sale;
 use App\Models\Event;
 use App\Models\SaleTicket;
 use App\Models\SaleTicketEntry;
+use App\Models\Ticket;
 use App\Utils\SimpleSpreadsheetExporter;
 use App\Utils\UrlUtils;
 use Stripe\StripeClient;
@@ -24,6 +26,8 @@ use App\Services\Audit\AuditLogger;
 use App\Services\Wallet\AppleWalletService;
 use App\Services\Wallet\GoogleWalletService;
 use App\Services\StripePaymentService;
+use App\Services\Reporting\SaleRefundService;
+use App\Services\OrganizationEntitlementService;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 use Illuminate\Support\Facades\Hash;
@@ -119,7 +123,7 @@ class TicketController extends Controller
         }
 
         $sales = $event->sales()
-            ->with(['event', 'saleTickets.ticket'])
+            ->with(['event', 'saleTickets.ticket', 'saleTickets.entries'])
             ->orderByDesc('created_at')
             ->get();
 
@@ -289,9 +293,7 @@ class TicketController extends Controller
                 $statusLabel = ucfirst($sale->status);
             }
 
-            $usageLabel = $sale->usage_status === 'used'
-                ? __('messages.ticket_status_used')
-                : __('messages.ticket_status_unused');
+            $usageLabel = __('messages.ticket_status_' . $sale->display_usage_status);
 
             $transactionReference = $sale->transaction_reference ?: '';
 
@@ -349,76 +351,72 @@ class TicketController extends Controller
             'email' => ['required', 'string', 'email', 'max:255'],
             'event_date' => ['required', 'date_format:Y-m-d'],
             'tickets' => ['required', 'array'],
+            'tickets.*' => ['integer', 'min:0'],
             'marketing_opt_in' => ['nullable', 'boolean'],
         ]);
 
         if (! $user && $request->create_account && config('app.hosted')) {
-
             $request->validate([
                 'name' => ['required', 'string', 'max:255'],
                 'email' => ['required', 'string', 'email', 'max:255', 'unique:'.User::class, new NoFakeEmail],
                 'password' => ['required', 'string', 'min:8'],
             ]);    
-
-            $user = User::create([
-                'name' => $request->name,
-                'email' => $request->email,
-                'password' => Hash::make($request->password),
-                'timezone' => $event->user->timezone,
-                'language_code' => $event->user->language_code,
-            ]);
-
-            $role = Role::subdomain($subdomain)->firstOrFail();
-            $user->roles()->attach($role->id, ['level' => 'follower', 'created_at' => now()]);
         }
 
-        // Check ticket availability
-        foreach($request->tickets as $ticketId => $quantity) {
-            if ($quantity > 0) {
-                $ticketModel = $event->tickets()->findOrFail(UrlUtils::decodeId($ticketId));
-                
-                if (! $ticketModel) {
-                    return back()->with('error', __('messages.ticket_not_found'));
+        $sale = app(\App\Services\TicketInventory::class)->reserve(
+            $event, $request->tickets, $request->event_date,
+            function ($event, $quantities) use ($request, &$user, $subdomain) {
+                if (! app(OrganizationEntitlementService::class)->canReserveTickets($event, $quantities)) {
+                    throw new HttpResponseException(back()->with('error', __('Payment collection is not enabled for this organization.')));
                 }
 
-                if ($ticketModel->quantity > 0) {
-                    // Handle combined mode logic
-                    if ($event->total_tickets_mode === 'combined' && $event->hasSameTicketQuantities()) {
-                        $totalSold = $event->tickets->sum(function($ticket) use ($request) {
-                            $ticketSold = $ticket->sold ? json_decode($ticket->sold, true) : [];
-                            return $ticketSold[$request->event_date] ?? 0;
-                        });
-                        // In combined mode, the total quantity is the same as individual quantity
-                        $totalQuantity = $event->getSameTicketQuantity();
-                        $remainingTickets = $totalQuantity - $totalSold;
-                        
-                        // Check if the total requested quantity exceeds remaining tickets
-                        $totalRequested = array_sum($request->tickets);
-                        if ($totalRequested > $remainingTickets) {
-                            return back()->with('error', __('messages.tickets_not_available'));
-                        }
-                    } else {
-                        $sold = json_decode($ticketModel->sold, true);
-                        $soldCount = $sold[$request->event_date] ?? 0;
-                        $remainingTickets = $ticketModel->quantity - $soldCount;
+                if (! $user && $request->create_account && config('app.hosted')) {
+                    $user = User::create([
+                        'name' => $request->name,
+                        'email' => $request->email,
+                        'password' => Hash::make($request->password),
+                        'timezone' => $event->user->timezone,
+                        'language_code' => $event->user->language_code,
+                    ]);
 
-                        if ($quantity > $remainingTickets) {
-                            return back()->with('error', __('messages.tickets_not_available'));
-                        }
+                    $role = Role::subdomain($subdomain)->firstOrFail();
+                    $user->roles()->attach($role->id, ['level' => 'follower', 'created_at' => now()]);
+                }
+
+                $sale = new Sale();
+                $sale->fill($request->all());
+                $sale->subdomain = $subdomain;
+                $sale->event_id = $event->id;
+                $sale->user_id = $user ? $user->id : null;
+                $sale->secret = strtolower(Str::random(32));
+                $sale->payment_method = $event->payment_method;
+                $sale->marketing_opt_in = (bool) $request->boolean('marketing_opt_in');
+                $sale->save();
+
+                foreach ($quantities as $ticketId => $quantity) {
+                    $saleTicket = $sale->saleTickets()->create([
+                        'sale_id' => $sale->id,
+                        'ticket_id' => $ticketId,
+                        'quantity' => $quantity,
+                    ]);
+                    $entries = [];
+                    for ($seat = 1; $seat <= $quantity; $seat++) {
+                        $entries[] = [
+                            'seat_number' => $seat,
+                            'secret' => strtolower(Str::random(32)),
+                        ];
                     }
+                    $saleTicket->entries()->createMany($entries);
                 }
+
+                $sale->payment_amount = $sale->calculateTotal();
+                $sale->save();
+                return $sale;
             }
+        );
+        if (! $sale) {
+            return back()->with('error', __('messages.tickets_not_available'));
         }
-
-        $sale = new Sale();
-        $sale->fill($request->all());
-        $sale->event_id = $event->id;
-        $sale->user_id = $user ? $user->id : null;
-        $sale->secret = strtolower(Str::random(32));
-        $sale->payment_method = $event->payment_method;
-        $sale->marketing_opt_in = (bool) $request->boolean('marketing_opt_in');
-
-        $sale->save();
 
         Log::info('Ticket checkout created sale', [
             'sale_id' => $sale->id,
@@ -432,31 +430,7 @@ class TicketController extends Controller
             'event_date' => $sale->event_date,
         ]);
 
-        foreach($request->tickets as $ticketId => $quantity) {
-            if ($quantity > 0) {
-                $saleTicket = $sale->saleTickets()->create([
-                    'sale_id' => $sale->id,
-                    'ticket_id' => UrlUtils::decodeId($ticketId),
-                    'quantity' => $quantity,
-                ]);
-
-                $entries = [];
-
-                for ($seat = 1; $seat <= $quantity; $seat++) {
-                    $entries[] = [
-                        'seat_number' => $seat,
-                        'secret' => strtolower(Str::random(32)),
-                    ];
-                }
-
-                $saleTicket->entries()->createMany($entries);
-            }
-        }
-
-        $total = $sale->calculateTotal();
-
-        $sale->payment_amount = $total;
-        $sale->save();
+        $total = $sale->payment_amount;
 
         Log::info('Ticket checkout completed sale totals', [
             'sale_id' => $sale->id,
@@ -912,10 +886,12 @@ class TicketController extends Controller
         return redirect()->away($link);
     }
 
-    public function handleAction(Request $request, $sale_id)
+    public function handleAction(Request $request, $sale_id, SaleRefundService $refundService)
     {
-        $request->validate([
+        $validated = $request->validate([
             'action' => ['required', Rule::in(self::SALE_ACTIONS)],
+            'refund_amount' => ['required_if:action,refund', 'numeric', 'gt:0', 'decimal:0,3', 'max:9999999999.999'],
+            'refunded_at' => ['required_if:action,refund', 'date'],
         ]);
 
         $sale = Sale::with('event')->findOrFail(UrlUtils::decodeId($sale_id));
@@ -925,7 +901,23 @@ class TicketController extends Controller
             return response()->json(['error' => __('messages.unauthorized')], 403);
         }
 
-        $this->processSaleAction($sale, $request->action, $user);
+        if ($request->action === 'refund') {
+            $refund = $refundService->recordManual(
+                $sale,
+                $user,
+                (string) $validated['refund_amount'],
+                (string) $validated['refunded_at']
+            );
+
+            $this->auditLogger->log($user, 'order.refund', 'orders', $sale->id, [
+                'amount' => $refund->amount,
+                'currency' => $refund->currency,
+                'refunded_at' => $refund->refunded_at,
+                'status' => $sale->fresh()->status,
+            ]);
+        } else {
+            $this->processSaleAction($sale, $request->action, $user);
+        }
 
         if ($request->ajax()) {
             return response()->json(['success' => true]);
@@ -1004,6 +996,12 @@ class TicketController extends Controller
 
         $user = auth()->user();
 
+        if ($validated['action'] === 'refund') {
+            return response()->json([
+                'error' => 'Refunds must be recorded one order at a time with an amount and date.',
+            ], 422);
+        }
+
         $decodedIds = collect($validated['sale_ids'])
             ->map(function ($encodedId) {
                 try {
@@ -1073,17 +1071,7 @@ class TicketController extends Controller
                 break;
 
             case 'refund':
-                if ($sale->status === 'paid') {
-                    $previousStatus = $sale->status;
-                    $sale->status = 'refunded';
-                    $sale->save();
-
-                    $this->auditLogger->log($user, 'order.refund', 'orders', $sale->id, [
-                        'previous_status' => $previousStatus,
-                        'current_status' => $sale->status,
-                    ]);
-                }
-                break;
+                throw new \LogicException('Refunds must be recorded with an amount and date.');
 
             case 'cancel':
                 if (in_array($sale->status, ['unpaid', 'paid'])) {

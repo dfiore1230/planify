@@ -632,8 +632,8 @@ class SettingsController extends Controller
                     ], 422);
                 }
 
-                if (! empty($massEmailSettings['webhook_public_key']) && ! function_exists('sodium_crypto_sign_verify_detached')) {
-                    $logs[] = 'libsodium not available; SendGrid webhook signatures will not be verified.';
+                if (! function_exists('openssl_verify')) {
+                    $logs[] = 'OpenSSL is unavailable; SendGrid webhooks will be rejected.';
                 }
 
                 return response()->json([

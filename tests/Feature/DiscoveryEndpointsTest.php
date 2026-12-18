@@ -26,6 +26,7 @@ class DiscoveryEndpointsTest extends TestCase
     {
         config()->set('branding', [
             'logo_url' => 'https://example.com/logo.png',
+            'logo_dark_url' => 'https://example.com/logo-dark.png',
             'logo_alt' => 'Example Logo',
             'colors' => [
                 'primary' => '#123456',
@@ -34,7 +35,11 @@ class DiscoveryEndpointsTest extends TestCase
                 'on_primary' => '#0F0F0F',
                 'on_secondary' => '#111111',
                 'on_tertiary' => '#222222',
+                'text' => '#202020',
+                'background' => '#FAFAFA',
             ],
+            'button_radius' => 12,
+            'legal_footer' => 'Example footer',
             'default_language' => 'fr',
         ]);
 
@@ -43,6 +48,7 @@ class DiscoveryEndpointsTest extends TestCase
         $response->assertOk()->assertJson([
             'logoUrl' => 'https://example.com/logo.png',
             'logoAlt' => 'Example Logo',
+            'logoDarkUrl' => 'https://example.com/logo-dark.png',
             'colors' => [
                 'primary' => '#123456',
                 'secondary' => '#654321',
@@ -50,7 +56,11 @@ class DiscoveryEndpointsTest extends TestCase
                 'onPrimary' => '#0F0F0F',
                 'onSecondary' => '#111111',
                 'onTertiary' => '#222222',
+                'text' => '#202020',
+                'background' => '#FAFAFA',
             ],
+            'buttonRadius' => 12,
+            'legalFooter' => 'Example footer',
             'defaultLanguage' => 'fr',
         ]);
     }
