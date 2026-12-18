@@ -11,6 +11,7 @@ use App\Models\SystemRole;
 use App\Models\User;
 use App\Services\OrganizationLicenseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -18,6 +19,15 @@ use Tests\TestCase;
 class OrganizationLicensingTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_subscription_provider_identity_has_portable_unique_index(): void
+    {
+        $indexes = collect(Schema::getIndexes('organization_subscriptions'));
+        $index = $indexes->first(fn ($item) => $item['columns'] === ['provider', 'provider_subscription_id'] && $item['unique']);
+
+        $this->assertNotNull($index);
+        $this->assertLessThanOrEqual(64, strlen($index['name']));
+    }
 
     private function sendStripeBillingEvent(string $id, string $type, array $object): \Illuminate\Testing\TestResponse
     {

@@ -23,7 +23,7 @@ return new class extends Migration
             $table->json('metadata')->nullable();
             $table->timestamps();
 
-            $table->unique(['provider', 'provider_subscription_id']);
+            $table->unique(['provider', 'provider_subscription_id'], 'org_subscriptions_provider_subscription_unique');
             $table->index(['role_id', 'status']);
         });
 
