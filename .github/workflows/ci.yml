@@ -201,12 +201,12 @@ jobs:
         with:
           php-version: '8.3'
           extensions: mbstring, bcmath, xml, intl, pdo_mysql
+      - name: Create .env
+        run: cp .env.example .env
       - name: Install Composer dependencies
         run: composer install --no-progress --prefer-dist --no-interaction
       - name: Generate application key
-        run: |
-          cp .env.example .env
-          php artisan key:generate
+        run: php artisan key:generate
       - name: Verify strict SQL mode
         run: php artisan tinker --execute='if (!str_contains(DB::selectOne("SELECT @@SESSION.sql_mode AS mode")->mode, "ONLY_FULL_GROUP_BY")) { throw new RuntimeException("Strict GROUP BY mode is required"); }'
       - name: Test reporting and licensing on strict SQL
