@@ -59,9 +59,11 @@ then reload the configuration and run the database migrations. Back up the
 installation ID and database; changing the ID prevents importing licenses issued
 for the old one.
 
-1. A signed-in, verified, active **superadmin** opens **Organization licenses**
+1. A signed-in, verified, active **superadmin** opens **Settings > Organization licenses**
    in Planify and uses the search to find the organization's numeric ID. The
    page also shows the installation ID.
+   Licenses is no longer a top-level sidebar item; the existing `/admin/licenses`
+   address remains valid, and access remains restricted to superadmins.
    The page uses the shared administration navigation and light/dark appearance,
    with separate sections for importing, organization lookup, and license history.
 2. On the issuer machine run `python3 tools/license-issuer/issuer.py` (on Windows,

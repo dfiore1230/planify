@@ -363,17 +363,10 @@
         </li>
 
 
-        @if (auth()->user()->hasSystemRoleSlug('superadmin'))
-        <li>
-            <a href="{{ route('licenses.index') }}" class="{{ $navLinkBase }} -mx-2">
-                <span class="sidebar-item-label">{{ __('Organization licenses') }}</span>
-            </a>
-        </li>
-        @endif
         @if (auth()->user()->hasPermission('settings.manage'))
         <li class="mt-auto">
             <a href="{{ route('settings.index') }}"
-                class="{{ $navLinkBase }} -mx-2 font-semibold {{ request()->is('settings*') ? $navLinkActive : $navLinkDefault }}">
+                class="{{ $navLinkBase }} -mx-2 font-semibold {{ request()->is('settings*') || request()->routeIs('licenses.*') ? $navLinkActive : $navLinkDefault }}">
                 <svg class="sidebar-item-icon h-6 w-6 shrink-0 text-gray-400 transition-colors duration-150 group-hover:text-gray-500 dark:text-gray-400 dark:group-hover:text-gray-200" fill="none" viewBox="0 0 24 24" stroke-width="1.5"
                     stroke="currentColor" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round"

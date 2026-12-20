@@ -251,14 +251,32 @@ class OrganizationLicensingTest extends TestCase
 
         $user->systemRoles()->sync([SystemRole::where('slug', 'superadmin')->sole()->id]);
         $user->unsetRelation('systemRoles');
-        $this->get(route('home'))->assertOk()->assertSee('Organization licenses');
+        $this->get(route('home'))->assertOk()
+            ->assertDontSee('href="'.route('licenses.index').'"', false);
+        $this->get(route('settings.index'))->assertOk()
+            ->assertSee('href="'.route('licenses.index').'"', false)
+            ->assertSee('Organization licenses');
         $this->get(route('licenses.index'))->assertOk()
             ->assertSee((string) $role->id)
+            ->assertSee('href="'.route('settings.index').'"', false)
             ->assertSee('id="desktop-sidebar"', false)
             ->assertSee('No licenses imported yet.');
         $this->post(route('licenses.store'), ['license' => $token])
             ->assertRedirect(route('licenses.index'))->assertSessionHas('status');
         $this->assertDatabaseHas('issued_organization_licenses', ['role_id' => $role->id]);
+    }
+
+    public function test_settings_managers_without_superadmin_do_not_see_licenses(): void
+    {
+        $user = User::factory()->create();
+        $admin = SystemRole::where('slug', 'admin')->sole();
+        $permission = \App\Models\Permission::where('key', 'settings.manage')->sole();
+        $admin->permissions()->syncWithoutDetaching([$permission->id]);
+        $user->systemRoles()->sync([$admin->id]);
+
+        $this->actingAs($user)->get(route('settings.index'))->assertOk()
+            ->assertDontSee('href="'.route('licenses.index').'"', false);
+        $this->get(route('licenses.index'))->assertForbidden();
     }
 
     public function test_command_imports_a_signed_file(): void

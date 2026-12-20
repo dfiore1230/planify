@@ -2,6 +2,9 @@
     <div class="py-10">
         <div class="mx-auto max-w-6xl space-y-6">
             <section class="rounded-xl bg-white p-6 shadow-sm ring-1 ring-gray-100 dark:bg-gray-900 dark:ring-gray-800">
+                <a href="{{ route('settings.index') }}" class="mb-4 inline-block text-sm font-medium text-[#4E81FA] hover:underline">
+                    {{ __('messages.settings') }}
+                </a>
                 <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ __('Organization licenses') }}</h1>
                 <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
                     {{ __('Installation ID') }}:
