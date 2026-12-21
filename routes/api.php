@@ -15,6 +15,7 @@ use App\Http\Middleware\ApiAuthentication;
 
 Route::post('/auth/mobile/start', [\App\Http\Controllers\Api\MobileAuthController::class, 'start'])->middleware('throttle:10,1');
 Route::post('/auth/mobile/exchange', [\App\Http\Controllers\Api\MobileAuthController::class, 'exchange'])->middleware('throttle:30,1');
+Route::get('/discovery/events', [\App\Http\Controllers\Api\PublicDiscoveryController::class, 'index'])->middleware('throttle:60,1');
 
 Route::middleware([ApiAuthentication::class])->group(function () {
     Route::get('/auth/me', [\App\Http\Controllers\Api\MobileAuthController::class, 'me']);

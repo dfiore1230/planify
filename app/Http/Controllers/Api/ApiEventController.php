@@ -138,6 +138,7 @@ class ApiEventController extends Controller
             'notification_settings' => 'sometimes|array',
             'notification_settings.templates' => 'sometimes|array',
             'notification_settings.channels' => 'sometimes|array',
+            'discovery_enabled' => 'sometimes|boolean',
         ]);
 
         // Handle group name to group_id conversion
@@ -354,6 +355,7 @@ class ApiEventController extends Controller
             'notification_settings' => 'sometimes|array',
             'notification_settings.templates' => 'sometimes|array',
             'notification_settings.channels' => 'sometimes|array',
+            'discovery_enabled' => 'sometimes|boolean',
         ]);
         if ($request->has('hosts') && ! $request->has('curators')) {
             $request->merge(['curators' => $request->hosts]);

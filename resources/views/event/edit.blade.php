@@ -423,6 +423,17 @@
                         </div>
 
                         <div class="mt-4">
+                          <input type="hidden" name="discovery_enabled" value="0">
+                          <label for="discovery_enabled" class="flex items-start gap-2 text-sm text-gray-900 dark:text-gray-100">
+                            <input id="discovery_enabled" name="discovery_enabled" type="checkbox" value="1"
+                              @checked(old('discovery_enabled', $event->discovery_enabled ?? true))
+                              class="mt-0.5 h-4 w-4 text-[#4E81FA] focus:ring-[#4E81FA] border-gray-300 rounded">
+                            <span>{{ __('messages.event_discovery_label') }}</span>
+                          </label>
+                          <p class="mt-1 text-sm text-gray-500">{{ __('messages.event_discovery_help') }}</p>
+                        </div>
+
+                        <div class="mt-4">
                           <x-input-label for="event_private" :value="__('messages.event_private_label')" />
                           <div class="flex items-center space-x-4 mt-2">
                             <input id="event_private" name="event_private" type="checkbox" v-model="isPrivate"

@@ -54,6 +54,7 @@ class Event extends Model
         'timezone',
         'is_in_person',
         'is_online',
+        'discovery_enabled',
     ];
 
     /**
@@ -100,6 +101,7 @@ class Event extends Model
         'show_guest_list' => 'boolean',
         'is_in_person' => 'boolean',
         'is_online' => 'boolean',
+        'discovery_enabled' => 'boolean',
     ];
 
     /**

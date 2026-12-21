@@ -85,6 +85,8 @@ return [
     'date_and_time' => 'Date & Time',
     'duration_in_hours' => 'Duration in Hours',
     'private' => 'Private',
+    'event_discovery_label' => 'Include this event in public discovery',
+    'event_discovery_help' => 'When your instance enables public discovery, eligible public events can appear in the directory. Password-protected events are never included.',
     'event_private_label' => 'Private Event',
     'private_event_label' => 'Require a password to access this event',
     'unlisted' => 'Unlisted',

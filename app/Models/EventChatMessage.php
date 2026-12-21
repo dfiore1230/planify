@@ -20,6 +20,8 @@ class EventChatMessage extends Model
     ];
 
     protected $casts = [
+        'event_id' => 'integer',
+        'author_user_id' => 'integer',
         'deleted_at' => 'datetime',
     ];
 
