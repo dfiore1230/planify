@@ -238,6 +238,11 @@ struct EventsListView: View {
     @StateObject private var viewModel = EventsListViewModel()
     @State private var repository: RemoteEventRepository?
     @State private var showingNewEvent: Bool = false
+    @State private var showingAllEvents = false
+
+    private var showingToday: Bool {
+        appSettings.startScreen == "today" && !showingAllEvents
+    }
 
     var body: some View {
         NavigationStack {
@@ -248,8 +253,14 @@ struct EventsListView: View {
                     missingInstanceView
                 }
             }
-            .navigationTitle("Events")
+            .navigationTitle(showingToday ? "Today" : "Events")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if appSettings.startScreen == "today" && showingAllEvents {
+                        Button("Today") { showingAllEvents = false }
+                            .accessibilityIdentifier("ReturnToToday")
+                    }
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if viewModel.isLoading {
                         ProgressView()
@@ -268,6 +279,9 @@ struct EventsListView: View {
                 viewModel.events = []
                 viewModel.errorMessage = nil
                 Task { await bootstrapIfNeeded() }
+            }
+            .onChange(of: appSettings.startScreen) { _ in
+                showingAllEvents = false
             }
             .sheet(isPresented: $showingNewEvent) {
                 if let repository, let instance = instanceStore.activeInstance {
@@ -298,7 +312,90 @@ struct EventsListView: View {
 
     @ViewBuilder
     private func content(for instance: InstanceProfile, repository: RemoteEventRepository) -> some View {
+        if showingToday {
+            todayContent(for: instance, repository: repository)
+        } else {
+            eventListContent(for: instance, repository: repository)
+        }
+    }
+
+    private func todayContent(for instance: InstanceProfile, repository: RemoteEventRepository) -> some View {
         List {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(instance.displayName.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.secondary)
+                Text("Make room for moments.")
+                    .font(.system(.largeTitle, design: .serif))
+                Text("Your next event, ready when you are.")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 16)
+            .listRowBackground(Color.clear)
+
+            if viewModel.isLoading && viewModel.events.isEmpty {
+                loadingRow
+            }
+            if let errorMessage = viewModel.errorMessage {
+                errorRow(message: errorMessage)
+            }
+            if viewModel.events.isEmpty && !viewModel.isLoading && viewModel.errorMessage == nil {
+                emptyState(for: instance)
+            }
+            if !viewModel.events.isEmpty {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("NEXT UP")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary)
+                            .accessibilityAddTraits(.isHeader)
+                        if let next = EventsListViewModel.nextEvent(in: viewModel.events, at: context.date) {
+                            NavigationLink {
+                                eventDetail(next, instance: instance, repository: repository)
+                            } label: {
+                                EventRow(event: next, forceEditorial: true)
+                            }
+                            .accessibilityIdentifier("TodayNextEvent")
+                        } else {
+                            Text("No upcoming events")
+                                .font(.headline)
+                        }
+                    }
+                    .padding(.vertical, 8)
+                }
+                .listRowBackground(appSettings.appearancePreset.surface)
+            }
+
+            Button {
+                showingAllEvents = true
+            } label: {
+                Label("View all events", systemImage: "calendar")
+            }
+            .accessibilityIdentifier("ShowAllEvents")
+            .listRowBackground(appSettings.appearancePreset.surface)
+        }
+        .scrollContentBackground(.hidden)
+        .background(appSettings.appearancePreset.page)
+        .refreshable { await viewModel.refresh() }
+    }
+
+    private func eventListContent(for instance: InstanceProfile, repository: RemoteEventRepository) -> some View {
+        List {
+            if appSettings.eventLayout == "editorial" {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("YOUR EVENTS")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.secondary)
+                    Text("Make room for moments.")
+                        .font(.system(.largeTitle, design: .serif))
+                    Text("Your events, all in one place.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 16)
+                .listRowBackground(Color.clear)
+            }
             if viewModel.isLoading && viewModel.events.isEmpty {
                 loadingRow
             }
@@ -307,36 +404,69 @@ struct EventsListView: View {
                 errorRow(message: errorMessage)
             }
 
-            if viewModel.events.isEmpty && !viewModel.isLoading {
+            if viewModel.events.isEmpty && !viewModel.isLoading && viewModel.errorMessage == nil {
                 emptyState(for: instance)
+            }
+
+            if appSettings.eventLayout == "editorial" && !viewModel.events.isEmpty {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("NEXT UP")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary)
+                            .accessibilityAddTraits(.isHeader)
+                        if let next = EventsListViewModel.nextEvent(in: viewModel.events, at: context.date) {
+                            NavigationLink {
+                                eventDetail(next, instance: instance, repository: repository)
+                            } label: {
+                                EventRow(event: next)
+                            }
+                            .accessibilityIdentifier("NextEvent")
+                        } else {
+                            Text("No upcoming events")
+                                .font(.headline)
+                        }
+                    }
+                    .padding(.vertical, 8)
+                }
+                .listRowBackground(appSettings.appearancePreset.surface)
+
+                Text("ALL EVENTS")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                    .listRowBackground(Color.clear)
             }
 
             ForEach(viewModel.events) { event in
                 NavigationLink {
-                    EventDetailView(
-                        event: event,
-                        repository: repository,
-                        checkInRepository: RemoteCheckInRepository(httpClient: httpClient),
-                        instance: instance,
-                        onSave: { updated in
-                            viewModel.apply(event: updated)
-                        },
-                        onDelete: { deleted in
-                            viewModel.remove(id: deleted.id)
-                        }
-                    )
+                    eventDetail(event, instance: instance, repository: repository)
                 } label: {
                     EventRow(event: event)
                 }
+                .listRowBackground(appSettings.appearancePreset.surface)
                 .deleteDisabled(!event.canDelete)
             }
             .onDelete { offsets in
                 Task { await viewModel.remove(at: offsets) }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(appSettings.appearancePreset.page)
         .refreshable {
             await viewModel.refresh()
         }
+    }
+
+    private func eventDetail(_ event: Event, instance: InstanceProfile, repository: RemoteEventRepository) -> some View {
+        EventDetailView(
+            event: event,
+            repository: repository,
+            checkInRepository: RemoteCheckInRepository(httpClient: httpClient),
+            instance: instance,
+            onSave: { updated in viewModel.apply(event: updated) },
+            onDelete: { deleted in viewModel.remove(id: deleted.id) }
+        )
     }
 
     private var loadingRow: some View {
@@ -398,8 +528,10 @@ struct EventsListView: View {
 
 private struct EventRow: View {
     let event: Event
+    var forceEditorial = false
     @EnvironmentObject private var appSettings: AppSettings
     @EnvironmentObject private var instanceStore: InstanceStore
+    @ScaledMetric(relativeTo: .title2) private var flyerHeight = 180.0
     
     private func makeAbsoluteURL(_ urlString: String?) -> URL? {
         guard let urlString = urlString, !urlString.isEmpty else { return nil }
@@ -423,6 +555,53 @@ private struct EventRow: View {
     }
 
     var body: some View {
+        if forceEditorial || appSettings.eventLayout == "editorial" {
+            editorialContent
+        } else {
+            compactContent
+        }
+    }
+
+    private var editorialContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let flyerURL = makeAbsoluteURL(event.flyerImageUrl) {
+                AsyncImage(url: flyerURL) { phase in
+                    if let image = phase.image {
+                        image.resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        ZStack {
+                            appSettings.appearancePreset.page
+                            Image(systemName: "photo")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: flyerHeight)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            }
+            Text(event.name)
+                .font(.system(.title2, design: .serif))
+                .fixedSize(horizontal: false, vertical: true)
+            Label(event.formattedDateTime(event.startAt, fallbackTimeZone: appSettings.timeZone), systemImage: "calendar")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+            Label(event.venueDisplayDescription, systemImage: "mappin")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+            if let capacity = event.capacity {
+                Label("Cap: \(capacity)", systemImage: "person.3")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .foregroundColor(appSettings.appearancePreset.ink)
+        .padding(.vertical, 12)
+    }
+
+    private var compactContent: some View {
         HStack(alignment: .top, spacing: 12) {
             // Flyer thumbnail
             if let flyerURL = makeAbsoluteURL(event.flyerImageUrl) {
@@ -631,6 +810,22 @@ struct SettingsView: View {
                 }
 
                 Section("Appearance") {
+                    Picker("Start screen", selection: $appSettings.startScreen) {
+                        Text("Events").tag("events")
+                        Text("Today").tag("today")
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("Start screen")
+                    .accessibilityIdentifier("StartScreenPicker")
+                    Picker("Color preset", selection: $appSettings.appearancePreset) {
+                        ForEach(AppearancePreset.allCases) { preset in
+                            Text(preset.title).tag(preset)
+                        }
+                    }
+                    .accessibilityIdentifier("appearance-preset")
+                    Text("Canvas is warm and light, Midnight is dark, and Studio is cool and light. Your organization's branding stays the same.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
                     Picker("Theme", selection: $appSettings.themeMode) {
                         Text("System").tag("system")
                         Text("Light").tag("light")
@@ -639,6 +834,13 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .accessibilityLabel("Appearance theme")
                     .accessibilityHint("Choose System, Light, or Dark appearance")
+                    .disabled(appSettings.appearancePreset != .standard)
+                    Picker("Event layout", selection: $appSettings.eventLayout) {
+                        Text("Compact").tag("compact")
+                        Text("Editorial").tag("editorial")
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("Event layout")
                 }
 
                 Section("Localization") {
@@ -667,6 +869,8 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(appSettings.appearancePreset.page)
             .tint(theme.primary)
             .navigationTitle("Settings")
             .sheet(isPresented: $showingAddServer) {

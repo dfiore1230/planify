@@ -18,6 +18,10 @@ import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -99,6 +103,40 @@ fun SettingsScreen(navController: NavController) {
         Divider(modifier = Modifier.padding(vertical = 12.dp))
 
         Text("Appearance", style = MaterialTheme.typography.titleMedium)
+        Text("Start screen", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+        val startScreen by appSettings.startScreen.collectAsState()
+        listOf("events" to "Events", "today" to "Today").forEach { (value, label) ->
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                    selected = startScreen == value,
+                    role = Role.RadioButton,
+                    onClick = { appSettings.startScreenValue = value }
+                ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = startScreen == value, onClick = null)
+                Text(label, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
+        val preset by appSettings.appearancePreset.collectAsState()
+        listOf("standard" to "Default", "canvas" to "Canvas", "midnight" to "Midnight", "studio" to "Studio").forEach { (value, label) ->
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                    selected = preset == value,
+                    role = Role.RadioButton,
+                    onClick = { appSettings.appearancePresetValue = value }
+                ).padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = preset == value, onClick = null)
+                Text(label, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
+        Text(
+            "Canvas is warm and light, Midnight is dark, and Studio is cool and light. Your organization's branding stays the same.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         val themeMode by appSettings.themeMode.collectAsState()
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -107,12 +145,26 @@ fun SettingsScreen(navController: NavController) {
             listOf("system", "light", "dark").forEach { mode ->
                 Button(
                     onClick = { appSettings.themeModeValue = mode },
+                    enabled = preset == "standard",
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         mode.replaceFirstChar { it.uppercase() } +
                             if (themeMode == mode) " ✓" else ""
                     )
+                }
+            }
+        }
+
+        Text("Event layout", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+        val eventLayout by appSettings.eventLayout.collectAsState()
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("compact", "editorial").forEach { layout ->
+                Button(
+                    onClick = { appSettings.eventLayoutValue = layout },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(layout.replaceFirstChar { it.uppercase() } + if (eventLayout == layout) " ✓" else "")
                 }
             }
         }

@@ -25,6 +25,15 @@ docker compose up --build -d
 
 Visit `http://localhost:8080`.
 
+## Public discovery and licensing services
+
+The optional directory and administrator licensing portal run separately from
+the main Planify application. GitHub Actions tests and builds both service
+images; pushes to `main` publish them to GHCR. Follow the
+[deployment guide](services/license-portal/README.md) to configure trusted
+event feeds, administrator credentials, signing keys, HTTPS and backups.
+The directory and portal are not deployed automatically.
+
 ## Docker Compose Example
 
 ```bash

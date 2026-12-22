@@ -16,6 +16,7 @@ class ThemeState(private val instanceStore: InstanceStore, private val appSettin
     var theme by mutableStateOf(ThemeColors.default())
         private set
     val themeMode: StateFlow<String> = appSettings.themeMode
+    val appearancePreset: StateFlow<String> = appSettings.appearancePreset
 
     private val scope = CoroutineScope(Dispatchers.Main)
 

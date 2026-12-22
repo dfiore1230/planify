@@ -45,7 +45,8 @@ data class Event(
     val rawTimezoneIdentifier: String? = null,
     val canEdit: Boolean = false,
     val canClone: Boolean = false,
-    val canScan: Boolean = false
+    val canScan: Boolean = false,
+    val hasScheduledStart: Boolean = true
 ) {
     val venueDisplayDescription: String
         get() = when {
@@ -54,3 +55,8 @@ data class Event(
             else -> "Online"
         }
 }
+
+internal fun nextEvent(events: List<Event>, now: Instant): Event? =
+    events.asSequence()
+        .filter { it.hasScheduledStart && it.endAt > now && it.publishState != PublishState.archived }
+        .minWithOrNull(compareBy<Event>({ it.startAt }, { it.id }))

@@ -24,8 +24,8 @@ object EventParser {
         val rawEnds = obj.string("ends_at")
         val timezone = obj.string("timezone")
 
-        val startAt = obj.instantAny(listOf("startAt", "startsAt", "startTime", "start", "starts_at"))
-            ?: Instant.fromEpochSeconds(System.currentTimeMillis() / 1000)
+        val parsedStart = obj.instantAny(listOf("startAt", "startsAt", "startTime", "start", "starts_at"))
+        val startAt = parsedStart ?: Instant.fromEpochSeconds(System.currentTimeMillis() / 1000)
 
         val durationHours = obj.intAny(listOf("durationMinutes", "duration"))
         val durationMinutes = durationHours?.let { it * 60 }
@@ -45,7 +45,7 @@ object EventParser {
 
         val capacity = obj.int("capacity")
 
-        val publishState = when (obj.string("publishState")?.lowercase()) {
+        val publishState = when (obj.stringAny(listOf("publishState", "publish_state"))?.lowercase()) {
             "published" -> PublishState.published
             "archived" -> PublishState.archived
             else -> PublishState.draft
@@ -101,7 +101,8 @@ object EventParser {
             rawTimezoneIdentifier = timezone,
             canEdit = obj.objectOrNull("permissions")?.boolean("can_edit") == true,
             canClone = obj.objectOrNull("permissions")?.boolean("can_clone") == true,
-            canScan = obj.objectOrNull("permissions")?.boolean("can_scan") == true
+            canScan = obj.objectOrNull("permissions")?.boolean("can_scan") == true,
+            hasScheduledStart = parsedStart != null
         )
     }
 

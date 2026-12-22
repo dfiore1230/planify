@@ -42,6 +42,7 @@ import androidx.navigation.compose.rememberNavController
 import com.planify.app.LocalInstanceStore
 import com.planify.app.LocalApiKeyStore
 import com.planify.app.LocalHttpClient
+import com.planify.app.LocalAppSettings
 import com.planify.app.data.network.MobileAccountResponse
 import com.planify.app.data.network.MobilePermissions
 import androidx.lifecycle.Lifecycle
@@ -72,6 +73,7 @@ fun PlanifyNav() {
     val credentials = LocalApiKeyStore.current
     val revision by credentials.sessionRevision.collectAsState()
     val http = LocalHttpClient.current
+    val startScreen by LocalAppSettings.current.startScreen.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumeCount by remember { mutableIntStateOf(0) }
     var retryCount by remember { mutableIntStateOf(0) }
@@ -125,13 +127,13 @@ fun PlanifyNav() {
             },
             bottomBar = {
                 if (signedIn && !useNavigationRail) {
-                    BottomNavBar(navController, tabs)
+                    BottomNavBar(navController, tabs, startScreen == "today")
                 }
             }
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding)) {
                 if (signedIn && useNavigationRail) {
-                    TabletNavigationRail(navController, tabs)
+                    TabletNavigationRail(navController, tabs, startScreen == "today")
                 }
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -229,12 +231,13 @@ internal fun shouldUseNavigationRail(availableWidth: Dp): Boolean =
 internal val tabletContentMaxWidth: Dp = 1200.dp
 
 @Composable
-private fun BottomNavBar(navController: NavHostController, tabs: List<TabDestination>) {
+private fun BottomNavBar(navController: NavHostController, tabs: List<TabDestination>, todayHome: Boolean) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
     NavigationBar {
         tabs.forEach { tab ->
+            val label = if (tab == TabDestination.Events && todayHome) "Today" else tab.label
             NavigationBarItem(
                 selected = currentRoute == tab.route || currentRoute?.startsWith("${tab.route}/") == true,
                 onClick = {
@@ -244,20 +247,21 @@ private fun BottomNavBar(navController: NavHostController, tabs: List<TabDestina
                         restoreState = true
                     }
                 },
-                icon = { androidx.compose.material3.Icon(tab.icon, contentDescription = tab.label) },
-                label = { Text(tab.label) }
+                icon = { androidx.compose.material3.Icon(tab.icon, contentDescription = label) },
+                label = { Text(label) }
             )
         }
     }
 }
 
 @Composable
-private fun TabletNavigationRail(navController: NavHostController, tabs: List<TabDestination>) {
+private fun TabletNavigationRail(navController: NavHostController, tabs: List<TabDestination>, todayHome: Boolean) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
     NavigationRail {
         tabs.forEach { tab ->
+            val label = if (tab == TabDestination.Events && todayHome) "Today" else tab.label
             NavigationRailItem(
                 selected = currentRoute == tab.route || currentRoute?.startsWith("${tab.route}/") == true,
                 onClick = {
@@ -267,8 +271,8 @@ private fun TabletNavigationRail(navController: NavHostController, tabs: List<Ta
                         restoreState = true
                     }
                 },
-                icon = { androidx.compose.material3.Icon(tab.icon, contentDescription = tab.label) },
-                label = { Text(tab.label) },
+                icon = { androidx.compose.material3.Icon(tab.icon, contentDescription = label) },
+                label = { Text(label) },
                 alwaysShowLabel = false
             )
         }

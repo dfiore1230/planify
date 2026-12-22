@@ -2,9 +2,11 @@ package com.planify.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -15,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,13 +28,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import coil.compose.SubcomposeAsyncImage
 import com.planify.app.LocalAppSettings
 import com.planify.app.LocalInstanceStore
 import com.planify.app.LocalRepositories
 import com.planify.app.data.model.Event
 import com.planify.app.util.DateFormatters
+import com.planify.app.util.buildAbsoluteUrl
 import com.planify.app.ui.components.MobileErrorState
 import com.planify.app.ui.components.MobileLoadingState
 import com.planify.app.ui.components.PlanifyListCard
@@ -82,7 +90,21 @@ fun EventDetailScreen(navController: NavController, eventId: String) {
             val eventValue = event
             if (eventValue != null) {
                 PlanifyListCard {
-                    Text(eventValue.name, style = MaterialTheme.typography.headlineSmall)
+                    val flyer = eventValue.flyerImageUrl?.takeIf { it.isNotBlank() }
+                    if (flyer != null && instance != null) {
+                        SubcomposeAsyncImage(
+                            model = buildAbsoluteUrl(instance.baseUrl, flyer),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(200.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+                    Text(
+                        eventValue.name,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif),
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
                     Text(
                         DateFormatters.formatDisplay(eventValue.startAt, appSettings.timeZoneId),
                         modifier = Modifier.padding(top = 8.dp)
@@ -96,30 +118,49 @@ fun EventDetailScreen(navController: NavController, eventId: String) {
                     }
                 }
 
-                Row(modifier = Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { navController.navigate("events/chat/${eventValue.id}") }) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (eventValue.canScan) {
+                        Button(
+                            onClick = { navController.navigate("scanner/${eventValue.id}") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                            Text("Scan tickets", modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { navController.navigate("events/chat/${eventValue.id}") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Icon(Icons.Filled.Chat, contentDescription = null)
                         Text("Chat", modifier = Modifier.padding(start = 8.dp))
                     }
                     if (eventValue.canClone) {
-                        Button(
+                        OutlinedButton(
                             onClick = { showCloneConfirm = true },
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !isCloning
                         ) {
                             Text(if (isCloning) "Cloning..." else "Clone")
                         }
                     }
                     if (eventValue.canEdit) {
-                        Button(onClick = { navController.navigate("events/edit/${eventValue.id}") }) {
+                        OutlinedButton(
+                            onClick = { navController.navigate("events/edit/${eventValue.id}") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Icon(Icons.Filled.Edit, contentDescription = null)
                             Text("Edit", modifier = Modifier.padding(start = 8.dp))
                         }
                     }
-                    if (eventValue.canScan) {
-                        Button(onClick = { navController.navigate("scanner/${eventValue.id}") }) {
-                            Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
-                            Text("Scan", modifier = Modifier.padding(start = 8.dp))
-                        }
+                    if (errorMessage != null) {
+                        Text(
+                            "Unable to update event: $errorMessage",
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }

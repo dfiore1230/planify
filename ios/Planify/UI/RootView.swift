@@ -8,21 +8,15 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if instanceStore.activeInstance == nil {
-                InstanceOnboardingPlaceholder()
-            } else if let instance = instanceStore.activeInstance,
-                      tokens.validSession(for: instance) == nil,
-                      APIKeyStore.shared.load(for: instance) == nil {
-                NavigationStack {
-                    Form {
-                        Section(instance.displayName) {
-                            MobileSignInSection(instance: instance)
-                        }
-                        Section {
-                            NavigationLink("Server Settings") { SettingsView() }
-                        }
-                    }
-                    .navigationTitle("Sign In")
+            if instanceStore.activeInstance == nil ||
+                (instanceStore.activeInstance.map {
+                    tokens.validSession(for: $0) == nil && apiKeys.load(for: $0) == nil
+                } ?? true) {
+                TabView {
+                    DiscoverView()
+                        .tabItem { Label("Discover", systemImage: "magnifyingglass") }
+                    SettingsView()
+                        .tabItem { Label("Settings", systemImage: "gearshape") }
                 }
             } else if let instance = instanceStore.activeInstance {
                 MainTabView(instance: instance)
@@ -37,6 +31,7 @@ struct RootView: View {
 }
 
 struct MainTabView: View {
+    @EnvironmentObject private var appSettings: AppSettings
     @Environment(\.theme) private var theme
     @Environment(\.httpClient) private var httpClient
     @Environment(\.scenePhase) private var scenePhase
@@ -92,7 +87,12 @@ struct MainTabView: View {
         TabView {
             EventsListView(canManageResources: permissions?.resourcesManage == true)
                 .tabItem {
-                    Label("Events", systemImage: "calendar")
+                    Label(appSettings.startScreen == "today" ? "Today" : "Events", systemImage: "calendar")
+                }
+
+            DiscoverView()
+                .tabItem {
+                    Label("Discover", systemImage: "magnifyingglass")
                 }
 
             if permissions?.resourcesView == true {
@@ -122,8 +122,11 @@ struct MainTabView: View {
 
     private var tabletSidebar: some View {
         List(selection: $selectedSection) {
+            NavigationLink(value: MainSection.discover) {
+                Label("Discover", systemImage: "magnifyingglass")
+            }
             NavigationLink(value: MainSection.events) {
-                Label("Events", systemImage: "calendar")
+                Label(appSettings.startScreen == "today" ? "Today" : "Events", systemImage: "calendar")
             }
             .accessibilityIdentifier("TabletEventsNavigation")
 
@@ -156,6 +159,8 @@ struct MainTabView: View {
     @ViewBuilder
     private var tabletDetail: some View {
         switch selectedSection ?? .events {
+        case .discover:
+            DiscoverView()
         case .events:
             EventsListView(canManageResources: permissions?.resourcesManage == true)
         case .venues:
@@ -200,6 +205,7 @@ struct MainTabView: View {
 }
 
 private enum MainSection: Hashable {
+    case discover
     case events
     case venues
     case tickets

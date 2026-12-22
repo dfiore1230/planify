@@ -10,6 +10,15 @@ final class EventsListViewModel: ObservableObject {
     private var repository: EventRepository?
     private var instance: InstanceProfile?
 
+    static func nextEvent(in events: [Event], at now: Date) -> Event? {
+        events
+            .filter { $0.endAt > now && $0.publishState != .archived }
+            .min {
+                if $0.startAt != $1.startAt { return $0.startAt < $1.startAt }
+                return $0.id < $1.id
+            }
+    }
+
     func setContext(repository: EventRepository, instance: InstanceProfile) {
         self.repository = repository
         self.instance = instance

@@ -8,7 +8,8 @@
 - Initial term: yearly.
 - Existing hosted organizations: convert from legacy Pro to Free.
 - Expiration: grace period, then immediate removal of paid-feature access.
-- Offline licenses: a separate issuer signs organization licenses, independent of any payment provider.
+- Licenses can be signed by the separate offline issuer or by the administrator
+  licensing portal, independent of any payment provider.
 - Store presentations: purchases happen on the web. Mobile reflects server entitlements and does not implement IAP.
 
 ## Existing data
@@ -30,6 +31,12 @@ The existing hosted Pro migration is explicit and does not run automatically on 
 Self-hosted installations receive all features regardless of hosted entitlement state.
 
 ## Offline license issuance
+
+For the online administrator issuer bundled with the event directory, see
+[`../services/license-portal/README.md`](../services/license-portal/README.md).
+Online issuance keeps the private key on the server and therefore has a
+different security model from the offline issuer below. Both produce the same
+license format and use the same import flow.
 
 The issuer is a separate cross-platform Python/Tk application in
 `tools/license-issuer/issuer.py`. It runs on an administrator's own computer and

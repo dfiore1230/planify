@@ -6,6 +6,7 @@ struct PlanifyApp: App {
     @StateObject private var authStore = AuthTokenStore.shared
     @StateObject private var appSettings = AppSettings.shared
     @State private var httpClient: HTTPClient
+    private var discoveryTestSession: URLSession?
 
     init() {
         #if DEBUG
@@ -18,9 +19,11 @@ struct PlanifyApp: App {
                 featureFlags: [:], minAppVersion: nil, rateLimits: nil,
                 tokenIdentifier: nil, theme: nil
             )
-            _instanceStore = StateObject(wrappedValue: InstanceStore(uiTestInstance: instance))
+            let testInstance = ProcessInfo.processInfo.environment["UITEST_ACCOUNT"] == "anonymous" ? nil : instance
+            _instanceStore = StateObject(wrappedValue: InstanceStore(uiTestInstance: testInstance))
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [UITestURLProtocol.self]
+            discoveryTestSession = URLSession(configuration: config)
             _httpClient = State(initialValue: HTTPClient(urlSession: URLSession(configuration: config)))
             return
         }
@@ -39,6 +42,9 @@ struct PlanifyApp: App {
                     .environmentObject(authStore)
                     .environmentObject(appSettings)
                     .environment(\.httpClient, httpClient)
+                    .transformEnvironment(\.discoverySession) { session in
+                        if let discoveryTestSession { session = discoveryTestSession }
+                    }
                     .onOpenURL { url in
                         guard url.scheme == "planify",
                               url.host == "auth",
@@ -74,6 +80,27 @@ struct PlanifyApp: App {
             let body: String
             let status: Int
             switch path {
+            case "/events":
+                let scenario = ProcessInfo.processInfo.environment["UITEST_DISCOVERY"]
+                let date = ISO8601DateFormatter().string(from: Date().addingTimeInterval(2 * 86400))
+                if request.url?.host != "directory.planifyproject.com" {
+                    body = #"{"error":"Unexpected directory host"}"#
+                    status = 400
+                } else if scenario == "error" {
+                    body = #"{"error":"Unavailable"}"#
+                    status = 503
+                } else if scenario == "empty" {
+                    body = #"{"data":[],"meta":{"sources":1,"unavailable_sources":0,"truncated":false}}"#
+                    status = 200
+                } else {
+                    body = """
+                    {"data":[{"id":"concert","name":"Jazz in the Garden","starts_at":"\(date)",
+                    "timezone":"America/New_York","city":"Albany","state":"NY","source":"events.example.com",
+                    "url":"https://events.example.com/jazz"}],
+                    "meta":{"sources":2,"unavailable_sources":1,"truncated":false}}
+                    """
+                    status = 200
+                }
             case "/api/auth/me":
                 switch account {
                 case "manager":
@@ -89,6 +116,15 @@ struct PlanifyApp: App {
                     body = #"{"error":"Permissions unavailable"}"#
                     status = 503
                 }
+            case "/api/events" where ProcessInfo.processInfo.environment["UITEST_EVENT"] == "1":
+                let canScan = account == "manager" ? "true" : "false"
+                body = """
+                {"data":[{"id":"test-event","name":"A Night Together",
+                "starts_at":"2030-06-10T18:00:00Z","ends_at":"2030-06-10T21:00:00Z",
+                "permissions":{"can_edit":false,"can_clone":false,"can_delete":false,
+                "can_transfer_owner":false,"can_scan":\(canScan)}}]}
+                """
+                status = 200
             case "/api/events", "/api/tickets", "/api/venues":
                 body = #"{"data":[]}"#
                 status = 200

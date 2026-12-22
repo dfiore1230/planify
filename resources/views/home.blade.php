@@ -53,6 +53,10 @@
     @endphp
 
     <div class="py-5">
+        <header class="mb-8 border-b border-gray-200 pb-7 dark:border-gray-800">
+            <p class="text-xs font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400">{{ __('messages.events') }}</p>
+            <h1 class="mt-3 font-serif text-4xl tracking-tight text-gray-900 dark:text-gray-100 sm:text-5xl">{{ __('messages.calendar') }}</h1>
+        </header>
 
         <!-- Get Started Panel -->
         @if($canManageResources && $schedules->isEmpty() && $venues->isEmpty() && $curators->isEmpty() && auth()->user()->tickets()->count() === 0)

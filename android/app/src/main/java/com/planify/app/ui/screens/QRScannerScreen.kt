@@ -2,6 +2,7 @@ package com.planify.app.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -10,11 +11,14 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -36,6 +43,7 @@ import com.planify.app.LocalInstanceStore
 import com.planify.app.LocalRepositories
 import com.planify.app.ui.components.QrCodeAnalyzer
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import com.planify.app.data.model.ScanResult
 import com.planify.app.data.model.ScanStatus
 import java.util.concurrent.atomic.AtomicBoolean
@@ -94,6 +102,14 @@ fun QRScannerScreen(navController: NavController, eventId: String) {
                             isScanning = true
                             try {
                                 lastResult = repositories.checkInRepository.scanTicket(code, eventId, null, null, instance)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.e("PlanifyScanner", "Unexpected scan error: ${e.javaClass.simpleName}")
+                                lastResult = ScanResult(
+                                    status = ScanStatus.unknown,
+                                    message = "Unable to confirm scan. Check admission before retrying."
+                                )
                             } finally {
                                 isScanning = false
                                 if (lastResult == null) scanLocked.set(false)
@@ -109,30 +125,49 @@ fun QRScannerScreen(navController: NavController, eventId: String) {
             }, modifier = Modifier.fillMaxSize())
         }
 
-        Text(
-            "Align the QR code within the frame",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
-        )
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Text(
+                "Point the camera at a ticket QR code",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(16.dp)
+            )
+        }
 
         if (isScanning) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.TopCenter).padding(16.dp))
         }
 
         lastResult?.let { result ->
-            val color = when (result.status) {
-                ScanStatus.admitted -> MaterialTheme.colorScheme.primary
-                ScanStatus.invalid, ScanStatus.refunded, ScanStatus.cancelled, ScanStatus.expired,
-                ScanStatus.already_used, ScanStatus.wrong_event -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.secondary
-            }
-            Column(modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)) {
-                Text(result.message ?: result.status.displayName, color = color)
-                Button(onClick = {
-                    lastResult = null
-                    scanLocked.set(false)
-                }) {
-                    Text("Scan another ticket")
+            Surface(
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(16.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        if (result.status == ScanStatus.unknown) "Admission not confirmed"
+                            else result.status.displayName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                        color = if (result.isSuccess) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error
+                    )
+                    result.holder?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+                    result.message?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                    Button(onClick = {
+                        lastResult = null
+                        scanLocked.set(false)
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Scan another ticket")
+                    }
                 }
             }
         }

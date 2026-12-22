@@ -1,0 +1,72 @@
+name: Build Directory and Licensing
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/event-directory/**'
+      - 'services/license-portal/**'
+      - 'services/compose.yml'
+      - '.github/workflows/services-publish.yml'
+  pull_request:
+    paths:
+      - 'services/event-directory/**'
+      - 'services/license-portal/**'
+      - 'services/compose.yml'
+      - '.github/workflows/services-publish.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: event-directory
+            image: directory
+          - service: license-portal
+            image: licensing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+      - name: Test and vet
+        working-directory: services/${{ matrix.service }}
+        run: |
+          go test -race ./...
+          go vet ./...
+      - name: Select image tags
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+          IMAGE: ${{ matrix.image }}
+          REVISION: ${{ github.sha }}
+        run: |
+          repository="$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "name=ghcr.io/${repository}-${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "revision=${REVISION}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and optionally publish
+        uses: docker/build-push-action@v6
+        with:
+          context: services/${{ matrix.service }}
+          platforms: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+          tags: |
+            ${{ steps.image.outputs.name }}:latest
+            ${{ steps.image.outputs.name }}:sha-${{ steps.image.outputs.revision }}

@@ -1,0 +1,33 @@
+services:
+  directory:
+    image: ${DIRECTORY_IMAGE:-ghcr.io/dfiore1230/planify-directory:latest}
+    build: ./event-directory
+    environment:
+      DIRECTORY_SOURCES: ${DIRECTORY_SOURCES:-}
+    ports:
+      - "127.0.0.1:18080:8080"
+    restart: unless-stopped
+
+  licensing:
+    image: ${LICENSE_IMAGE:-ghcr.io/dfiore1230/planify-licensing:latest}
+    build: ./license-portal
+    environment:
+      LICENSE_ADMIN_USERNAME: ${LICENSE_ADMIN_USERNAME:?Set LICENSE_ADMIN_USERNAME}
+      LICENSE_ADMIN_HASH_FILE: /run/secrets/admin-hash
+      LICENSE_PRIVATE_KEY_FILE: /run/secrets/signing-key
+      LICENSE_DATA_DIR: /data
+    volumes:
+      - type: bind
+        source: ${LICENSE_ADMIN_HASH_PATH:?Set LICENSE_ADMIN_HASH_PATH}
+        target: /run/secrets/admin-hash
+        read_only: true
+      - type: bind
+        source: ${LICENSE_PRIVATE_KEY_PATH:?Set LICENSE_PRIVATE_KEY_PATH}
+        target: /run/secrets/signing-key
+        read_only: true
+      - type: bind
+        source: ${LICENSE_DATA_PATH:?Set LICENSE_DATA_PATH}
+        target: /data
+    ports:
+      - "127.0.0.1:18081:8081"
+    restart: unless-stopped

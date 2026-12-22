@@ -3,12 +3,31 @@ package com.planify.app.data.repository
 import kotlinx.datetime.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import com.planify.app.data.model.PublishState
+import com.planify.app.data.model.nextEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EventParserTest {
+    @Test
+    fun readsArchivedStateFromSnakeCaseApiResponse() {
+        val json = Json.parseToJsonElement(
+            """{"id":"1","name":"Event","publish_state":"archived"}"""
+        ).jsonObject
+        assertEquals(PublishState.archived, EventParser.parseEvent(json).publishState)
+    }
+
+    @Test
+    fun missingStartTimeDoesNotCreateAnUpcomingEvent() {
+        val json = Json.parseToJsonElement("""{"id":"1","name":"Event"}""").jsonObject
+        val event = EventParser.parseEvent(json)
+        assertFalse(event.hasScheduledStart)
+        assertNull(nextEvent(listOf(event), event.startAt))
+    }
+
     @Test
     fun usesPerEventPermissionsAndDefaultsMissingPermissionsToDenied() {
         val scanner = Json.parseToJsonElement(

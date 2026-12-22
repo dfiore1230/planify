@@ -12,9 +12,9 @@ struct EventDetailView: View {
     @State private var showingCloneConfirm: Bool = false
     @State private var showingScanner: Bool = false
     @State private var isProcessingScan: Bool = false
-    @State private var scanResult: ScanResult?
     @State private var scanToastMessage: String?
     @State private var showingScanToast: Bool = false
+    @State private var scanResultTitle = ""
 
     private let repository: EventRepository
     private let checkInRepository: CheckInRepositoryProtocol
@@ -60,10 +60,26 @@ struct EventDetailView: View {
 
     var body: some View {
         Form {
-            Section(header: Text("Details")) {
+            Section {
+                if let url = makeAbsoluteURL(event.flyerImageUrl) {
+                    AsyncImage(url: url) { image in
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    } placeholder: {
+                        ProgressView()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: 300)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                }
                 Text(event.name)
-                    .font(.title3)
-                    .bold()
+                    .font(.system(.title, design: .serif))
+                    .accessibilityAddTraits(.isHeader)
+                Label(event.formattedDateTime(event.startAt), systemImage: "calendar")
+                    .foregroundColor(.secondary)
+                Label(event.venueDisplayDescription, systemImage: "mappin")
+                    .foregroundColor(.secondary)
                 if let description = event.description, !description.isEmpty {
                     Text(description)
                 }
@@ -74,6 +90,21 @@ struct EventDetailView: View {
                 if let group = event.groupSlug, !group.isEmpty {
                     Label("Pick list: \(group)", systemImage: "list.bullet")
                         .foregroundColor(.secondary)
+                }
+            }
+
+            if event.canScan {
+                Section {
+                    if isProcessingScan {
+                        ProgressView("Confirming ticket...")
+                    }
+                    Button {
+                        showingScanner = true
+                    } label: {
+                        Label("Scan Ticket", systemImage: "qrcode.viewfinder")
+                    }
+                    .accessibilityIdentifier("ScanTicketButton")
+                    .disabled(isProcessingScan)
                 }
             }
 
@@ -147,32 +178,8 @@ struct EventDetailView: View {
                 .foregroundColor(.secondary)
             }
             
-            if let url = makeAbsoluteURL(event.flyerImageUrl) {
-                Section(header: Text("Event Flyer")) {
-                    AsyncImage(url: url) { image in
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    } placeholder: {
-                        ProgressView()
-                    }
-                    .frame(maxHeight: 300)
-                    .cornerRadius(8)
-                }
-            }
-
             if !event.ticketTypes.isEmpty {
                 Section(header: Text("Tickets")) {
-                    if event.canScan {
-                        Button {
-                            showingScanner = true
-                        } label: {
-                            Label("Scan Ticket", systemImage: "qrcode.viewfinder")
-                        }
-                        .accessibilityIdentifier("ScanTicketButton")
-                        .disabled(isProcessingScan)
-                    }
-                    
                     ForEach(event.ticketTypes) { ticket in
                         HStack {
                             Text(ticket.name)
@@ -270,18 +277,30 @@ struct EventDetailView: View {
         }
         .overlay(alignment: .bottom) {
             if showingScanToast, let message = scanToastMessage {
-                Text(message)
-                    .font(.body)
-                    .padding()
-                    .background(.ultraThinMaterial)
-                    .cornerRadius(10)
-                    .padding()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .accessibilityIdentifier("ScanToast")
-                    .onTapGesture {
-                        withAnimation { showingScanToast = false }
-                        isProcessingScan = false
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(scanResultTitle)
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text(message)
+                        .font(.body)
+                    HStack {
+                        Button("Done") {
+                            showingScanToast = false
+                        }
+                        Spacer()
+                        Button("Scan another ticket") {
+                            showingScanToast = false
+                            showingScanner = true
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+                .background(.regularMaterial)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .padding()
+                .accessibilityIdentifier("ScanToast")
             }
         }
         .task { await refreshEventDetails() }
@@ -302,63 +321,43 @@ struct EventDetailView: View {
                 instance: instance
             )
             await MainActor.run {
-                scanResult = result
+                scanResultTitle = result.status == .unknown ? "Admission not confirmed" : result.status.displayName
                 if result.status.isSuccess {
-                    let holderInfo = result.holder ?? "Unknown"
-                    scanToastMessage = "✅ \(result.status.displayName) - \(holderInfo)"
+                    scanToastMessage = result.holder ?? result.message ?? "Ticket scanned successfully."
                 } else {
-                    scanToastMessage = "⚠️ \(result.status.displayName)"
-                    if let message = result.message {
-                        scanToastMessage! += ": \(message)"
-                    }
+                    scanToastMessage = result.message ?? "Check the ticket before continuing."
                 }
                 showingScanToast = true
                 isProcessingScan = false
-                Task {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    withAnimation { showingScanToast = false }
-                }
             }
-        } catch let decodingError as DecodingError {
+        } catch is DecodingError {
             // Swift-level decoding errors (rare)
             await MainActor.run {
-                scanResult = nil
-                scanToastMessage = "❌ Scan failed: Invalid server response. Please update the app or contact support."
+                scanResultTitle = "Admission not confirmed"
+                scanToastMessage = "Invalid server response. Check admission before retrying."
                 showingScanToast = true
                 isProcessingScan = false
-                Task {
-                    try? await Task.sleep(nanoseconds: 6_000_000_000)
-                    withAnimation { showingScanToast = false }
-                }
             }
         } catch let apiError as APIError {
             // Avoid showing that raw body to users; present a generic, user-friendly message instead.
             await MainActor.run {
-                scanResult = nil
+                scanResultTitle = "Admission not confirmed"
                 switch apiError {
                 case .decodingError:
-                    scanToastMessage = "❌ Scan failed: Invalid server response. Please update the app or contact support."
+                    scanToastMessage = "Invalid server response. Check admission before retrying."
                 default:
                     let errMsg = apiError.errorDescription ?? "An error occurred"
-                    scanToastMessage = "❌ Scan failed: \(errMsg)"
+                    scanToastMessage = "\(errMsg) Check admission before retrying."
                 }
                 showingScanToast = true
                 isProcessingScan = false
-                Task {
-                    try? await Task.sleep(nanoseconds: 6_000_000_000)
-                    withAnimation { showingScanToast = false }
-                }
             }
         } catch {
             await MainActor.run {
-                scanResult = nil
-                scanToastMessage = "❌ Scan failed: \(error.localizedDescription)"
+                scanResultTitle = "Admission not confirmed"
+                scanToastMessage = "\(error.localizedDescription) Check admission before retrying."
                 showingScanToast = true
                 isProcessingScan = false
-                Task {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    withAnimation { showingScanToast = false }
-                }
             }
         }
     }

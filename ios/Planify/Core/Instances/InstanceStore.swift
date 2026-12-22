@@ -32,10 +32,12 @@ final class InstanceStore: ObservableObject {
     }
 
     #if DEBUG
-    init(uiTestInstance: InstanceProfile) {
+    init(uiTestInstance: InstanceProfile?) {
         persistenceEnabled = false
-        instances = [uiTestInstance]
-        activeInstanceID = uiTestInstance.id
+        if let instance = uiTestInstance {
+            instances = [instance]
+            activeInstanceID = instance.id
+        }
     }
     #endif
 

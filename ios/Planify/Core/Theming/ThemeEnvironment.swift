@@ -26,9 +26,9 @@ struct ThemeProvider<Content: View>: View {
 
         return content()
             .environment(\.theme, theme)
-            .preferredColorScheme(
-                appSettings.themeMode == "dark" ? .dark :
-                    (appSettings.themeMode == "light" ? .light : nil)
-            )
+            .tint(theme.primary)
+            .preferredColorScheme(appSettings.appearancePreset.colorScheme ??
+                (appSettings.themeMode == "dark" ? .dark :
+                    (appSettings.themeMode == "light" ? .light : nil)))
     }
 }

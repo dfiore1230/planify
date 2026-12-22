@@ -10,6 +10,40 @@ final class E2E_Tests: XCTestCase {
         app.launchEnvironment["UITEST_ACCOUNT"] = "manager"
     }
 
+    func testAppearanceChoicesPersistAcrossLaunches() {
+        app.launch()
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+
+        let preset = app.buttons["appearance-preset"]
+        for _ in 0..<5 {
+            if preset.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(preset.isHittable)
+        preset.tap()
+        app.buttons["Midnight"].tap()
+        let editorial = app.segmentedControls.buttons["Editorial"]
+        XCTAssertTrue(editorial.isHittable)
+        editorial.tap()
+        XCTAssertTrue(editorial.isSelected)
+
+        app.terminate()
+        app.launch()
+        app.buttons["Settings"].tap()
+        for _ in 0..<5 {
+            if preset.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(preset.label.contains("Midnight"))
+        XCTAssertTrue(editorial.isSelected)
+
+        preset.tap()
+        app.buttons["Default"].tap()
+        app.segmentedControls.buttons["Compact"].tap()
+    }
+
     func testScannerNavigationHidesManagementTabs() {
         app.launchEnvironment["UITEST_ACCOUNT"] = "scanner"
         app.launch()
@@ -20,6 +54,113 @@ final class E2E_Tests: XCTestCase {
         XCTAssertFalse(app.buttons["Tickets"].exists)
         XCTAssertTrue(app.buttons["Settings"].exists)
         XCTAssertFalse(app.buttons["Create event"].exists)
+    }
+
+    func testDiscoverOffersManualSearchToScanner() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "scanner"
+        app.launch()
+
+        let discover = app.tabBars.buttons["Discover"]
+        XCTAssertTrue(discover.waitForExistence(timeout: 10))
+        discover.tap()
+        XCTAssertTrue(app.textFields["City"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Search by city"].exists)
+        XCTAssertTrue(app.buttons["Use my location"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Venues"].exists)
+    }
+
+    func testAnonymousLaunchShowsDiscoverAndServerSettings() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "anonymous"
+        app.launch()
+
+        XCTAssertTrue(app.textFields["City"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.tabBars.buttons["Venues"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Events"].exists)
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Add Server"].waitForExistence(timeout: 10))
+    }
+
+    func testDiscoverPreviewsEventsAndShowsPartialResults() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "anonymous"
+        app.launchArguments += ["-discoveryDirectoryURL", "https://directory.example.com"]
+        app.launch()
+
+        let event = app.staticTexts["Jazz in the Garden"]
+        for _ in 0..<4 {
+            if event.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(event.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Some communities couldn't be reached. You're seeing the events available right now."].exists)
+        event.tap()
+        XCTAssertTrue(app.navigationBars["Event preview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Albany, NY"].exists)
+        XCTAssertTrue(app.buttons["Done"].exists)
+    }
+
+    func testDiscoverUsesPlanifyDirectoryInsteadOfSavedAddress() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "anonymous"
+        app.launchArguments += ["-discoveryDirectoryURL", "https://directory.example.com"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Jazz in the Garden"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["DiscoverySettings"].exists)
+    }
+
+    func testDiscoverEmptyResultsOfferGuidance() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "anonymous"
+        app.launchEnvironment["UITEST_DISCOVERY"] = "empty"
+        app.launchArguments += ["-discoveryDirectoryURL", "https://directory.example.com"]
+        app.launch()
+        let empty = app.staticTexts["No plans found just yet"]
+        for _ in 0..<4 {
+            if empty.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
+    }
+
+    func testDiscoverFailedSearchOffersRetry() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "anonymous"
+        app.launchEnvironment["UITEST_DISCOVERY"] = "error"
+        app.launchArguments += ["-discoveryDirectoryURL", "https://directory.example.com"]
+        app.launch()
+        let retry = app.buttons["Try again"]
+        for _ in 0..<4 {
+            if retry.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+    }
+
+    func testDiscoverNameFilterCanBeClearedAtLargeTextSize() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "anonymous"
+        app.launchArguments += [
+            "-discoveryDirectoryURL", "https://directory.example.com",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ]
+        app.launch()
+        let filter = app.textFields["Filter results by event name"]
+        for _ in 0..<8 {
+            if filter.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(filter.waitForExistence(timeout: 10))
+        filter.tap()
+        filter.typeText("No matching title")
+        app.swipeUp()
+        let clear = app.buttons["Clear filters"]
+        for _ in 0..<8 {
+            if clear.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(clear.isHittable)
+        clear.tap()
+        let event = app.staticTexts["Jazz in the Garden"]
+        for _ in 0..<8 {
+            if event.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(event.exists)
     }
 
     func testViewerCanBrowseButCannotScanOrManage() {
@@ -46,6 +187,142 @@ final class E2E_Tests: XCTestCase {
         venues.tap()
         XCTAssertTrue(app.buttons["AddVenueButton"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["AddVenueButton"].isEnabled)
+    }
+
+    func testEditorialNextEventOpensEventDetails() {
+        app.launchEnvironment["UITEST_EVENT"] = "1"
+        app.launch()
+
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let editorial = app.segmentedControls.buttons["Editorial"]
+        for _ in 0..<5 {
+            if editorial.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(editorial.isHittable)
+        editorial.tap()
+        app.buttons["Events"].tap()
+        let next = app.descendants(matching: .any)["NextEvent"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        XCTAssertTrue(app.buttons["ScanTicketButton"].waitForExistence(timeout: 10))
+
+        settings.tap()
+        let compact = app.segmentedControls.buttons["Compact"]
+        for _ in 0..<5 {
+            if compact.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(compact.isHittable)
+        compact.tap()
+    }
+
+    func testTodayHomeOpensEventsAndReturns() {
+        app.launchEnvironment["UITEST_EVENT"] = "1"
+        app.launch()
+
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let startScreen = app.segmentedControls["StartScreenPicker"]
+        for _ in 0..<5 {
+            if startScreen.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(startScreen.isHittable)
+        startScreen.buttons["Today"].tap()
+        app.tabBars.buttons["Today"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["TodayNextEvent"].waitForExistence(timeout: 10))
+        app.buttons["ShowAllEvents"].tap()
+        let back = app.buttons["ReturnToToday"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.tap()
+        let next = app.descendants(matching: .any)["TodayNextEvent"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        XCTAssertTrue(app.buttons["ScanTicketButton"].waitForExistence(timeout: 10))
+
+        settings.tap()
+        for _ in 0..<5 {
+            if startScreen.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(startScreen.isHittable)
+        startScreen.buttons["Events"].tap()
+    }
+
+    func testTodayEmptyStateRespectsScannerPermissions() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "scanner"
+        app.launch()
+
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let startScreen = app.segmentedControls["StartScreenPicker"]
+        for _ in 0..<5 {
+            if startScreen.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(startScreen.isHittable)
+        startScreen.buttons["Today"].tap()
+        app.tabBars.buttons["Today"].tap()
+        XCTAssertTrue(app.staticTexts["No events yet"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["ShowAllEvents"].exists)
+        XCTAssertFalse(app.buttons["Create event"].exists)
+        XCTAssertFalse(app.buttons["Tickets"].exists)
+
+        settings.tap()
+        for _ in 0..<5 {
+            if startScreen.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(startScreen.isHittable)
+        startScreen.buttons["Events"].tap()
+    }
+
+    func testScanActionUsesEventPermissionWithoutTicketTypes() {
+        app.launchEnvironment["UITEST_EVENT"] = "1"
+        app.launch()
+
+        let event = app.staticTexts["A Night Together"]
+        XCTAssertTrue(event.waitForExistence(timeout: 10))
+        event.tap()
+        XCTAssertTrue(app.buttons["ScanTicketButton"].waitForExistence(timeout: 10))
+    }
+
+    func testEventWithoutScanPermissionDoesNotOfferScanning() {
+        app.launchEnvironment["UITEST_ACCOUNT"] = "viewer"
+        app.launchEnvironment["UITEST_EVENT"] = "1"
+        app.launch()
+
+        let event = app.staticTexts["A Night Together"]
+        XCTAssertTrue(event.waitForExistence(timeout: 10))
+        event.tap()
+        XCTAssertFalse(app.buttons["ScanTicketButton"].exists)
+    }
+
+    func testUnconfirmedEventScanRemainsVisibleUntilDismissed() {
+        app.launchEnvironment["UITEST_EVENT"] = "1"
+        app.launchEnvironment["UITEST_SCAN_CODE"] = "UITEST_2XX_MALFORMED"
+        app.launch()
+
+        let event = app.staticTexts["A Night Together"]
+        XCTAssertTrue(event.waitForExistence(timeout: 10))
+        event.tap()
+        let scan = app.buttons["ScanTicketButton"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 10))
+        scan.tap()
+        let inject = app.buttons["UITestInjectScanButton"]
+        XCTAssertTrue(inject.waitForExistence(timeout: 10))
+        inject.tap()
+        XCTAssertTrue(app.staticTexts["Admission not confirmed"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Unable to confirm scan. Check admission before retrying."].exists)
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.exists)
+        done.tap()
+        XCTAssertFalse(app.staticTexts["Admission not confirmed"].exists)
     }
 
     func testPermissionFailureHidesRestrictedTabsAndOffersRetry() {

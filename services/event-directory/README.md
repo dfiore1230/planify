@@ -23,6 +23,9 @@ docker run -p 8080:8080 \
   planify-directory
 ```
 
+For the combined directory and administrator licensing deployment, see
+[`../license-portal/README.md`](../license-portal/README.md).
+
 `DIRECTORY_SOURCES` accepts a comma-separated list of up to 20 trusted HTTPS
 feeds. Only the operator can configure sources; never expose configuration to
 untrusted users. Sources may resolve to private network addresses, so operators
@@ -33,7 +36,8 @@ only confirms that the service is running.
 
 Use an HTTPS reverse proxy for public deployment. Disable proxy access logging
 of query strings: location searches send latitude and longitude to the
-directory, though never to the source instances. The iOS app requires the user
-to enter the trusted directory's HTTPS base URL and explicitly choose location
-or a city. Location is not requested automatically. Live queries depend on
+directory, though never to the source instances. The iOS app uses
+`https://directory.planifyproject.com`, which requires DNS, HTTPS and a reverse
+proxy to this service before discovery works. It does not expose a directory
+address setting. Location is not requested automatically. Live queries depend on
 the availability and responsiveness of the configured instances.
