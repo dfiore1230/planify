@@ -72,6 +72,13 @@ jobs:
           mkdir -p storage/test-results
           php artisan test --testsuite="Feature" --log-junit=storage/test-results/phpunit.xml
 
+      - name: Set up Node
+        if: always()
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
       - name: Upload PHPUnit JUnit result
         if: failure()
         uses: actions/upload-artifact@v4
@@ -88,24 +95,23 @@ jobs:
           php artisan storage:link || true
           php artisan migrate --env=testing --force || true
 
-      - name: Install npm dependencies and build assets (for Dusk)
+      - name: Install npm dependencies (for Dusk)
         if: always()
-        run: |
-          npm install --no-audit --no-fund --prefer-offline
-          npm run build
+        timeout-minutes: 15
+        run: npm ci --no-audit --no-fund --fetch-timeout=120000 --fetch-retries=2
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+
+      - name: Build frontend assets (for Dusk)
+        if: always()
+        timeout-minutes: 20
+        run: npm run build
         env:
           LARAVEL_BYPASS_ENV_CHECK: 1
 
       - name: Start Laravel server in background (for Dusk)
         if: always()
         run: php artisan serve --port 8000 > /dev/null 2>&1 &
-
-      - name: Capture /login via Puppeteer (fallback PNG)
-        if: always()
-        run: |
-          mkdir -p tests/legacy/Browser/screenshots
-          npm install --no-audit --no-fund --prefer-offline
-          node scripts/capture-login-screenshot.js || true
 
       - name: Run Laravel Dusk tests (always-run)
         if: always()

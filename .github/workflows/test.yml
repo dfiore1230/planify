@@ -38,7 +38,13 @@ jobs:
         with:
           php-version: '8.3'
           extensions: mbstring, intl, pdo, mysql
-          tools: composer, npm
+          tools: composer
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
 
       - name: Install Composer dependencies
         run: composer install --prefer-dist --no-ansi --no-interaction --no-scripts --no-progress
@@ -66,11 +72,15 @@ jobs:
           php artisan storage:link || true
           php artisan migrate --env=testing --force || true
 
-      - name: Install npm dependencies and build assets
-        run: |
-          # Prefer a clean install from lockfile, fall back to npm install if lockfile mismatch occurs
-          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
-          npm run build
+      - name: Install npm dependencies
+        timeout-minutes: 15
+        run: npm ci --no-audit --no-fund --fetch-timeout=120000 --fetch-retries=2
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+
+      - name: Build frontend assets
+        timeout-minutes: 20
+        run: npm run build
         env:
           LARAVEL_BYPASS_ENV_CHECK: 1
 
