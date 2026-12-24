@@ -11,7 +11,7 @@
                     <strong class="break-all font-mono">{{ $installation ?: __('Not configured') }}</strong>
                 </p>
                 <p class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-                    {{ __('Imported licenses cannot be revoked. Confirm the organization and term before issuing.') }}
+                    {{ __('Removing a license only affects this installation. A valid signed license can be imported again.') }}
                 </p>
                 @if (session('status'))
                     <div role="status" class="mt-4 rounded-lg border border-green-100 bg-green-50 p-4 text-sm text-green-800 dark:border-green-900 dark:bg-green-950 dark:text-green-200">
@@ -64,6 +64,8 @@
                                 <th scope="col" class="px-4 py-3 font-semibold">{{ __('Organization') }}</th>
                                 <th scope="col" class="px-4 py-3 font-semibold">{{ __('License ID') }}</th>
                                 <th scope="col" class="px-4 py-3 font-semibold">{{ __('Expires (UTC)') }}</th>
+                                <th scope="col" class="px-4 py-3 font-semibold">{{ __('Status') }}</th>
+                                <th scope="col" class="px-4 py-3 font-semibold">{{ __('Actions') }}</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 text-gray-900 dark:divide-gray-800 dark:text-gray-100">
@@ -72,9 +74,19 @@
                                     <td class="px-4 py-3">{{ $license->role_name }} (#{{ $license->role_id }})</td>
                                     <td class="break-all px-4 py-3 font-mono">{{ $license->license_id }}</td>
                                     <td class="whitespace-nowrap px-4 py-3">{{ $license->expires_at ?: __('Never') }}</td>
+                                    <td class="px-4 py-3">{{ $license->removed_at ? __('Removed') : __('Imported') }}</td>
+                                    <td class="px-4 py-3">
+                                        @if (! $license->removed_at)
+                                            <form method="POST" action="{{ route('licenses.destroy', $license->license_id) }}" onsubmit="return confirm(@js(__('Remove this license from this installation?')));">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="font-medium text-red-600 hover:underline dark:text-red-400">{{ __('Remove') }}</button>
+                                            </form>
+                                        @endif
+                                    </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="3" class="px-4 py-6 text-center text-gray-500 dark:text-gray-400">{{ __('No licenses imported yet.') }}</td></tr>
+                                <tr><td colspan="5" class="px-4 py-6 text-center text-gray-500 dark:text-gray-400">{{ __('No licenses imported yet.') }}</td></tr>
                             @endforelse
                         </tbody>
                     </table>

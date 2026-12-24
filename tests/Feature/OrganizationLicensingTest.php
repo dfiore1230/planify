@@ -266,6 +266,67 @@ class OrganizationLicensingTest extends TestCase
         $this->assertDatabaseHas('issued_organization_licenses', ['role_id' => $role->id]);
     }
 
+    public function test_superadmin_can_remove_and_reimport_a_license_without_affecting_other_grants(): void
+    {
+        config(['app.hosted' => true]);
+        $role = Role::factory()->create();
+        $token = $this->signedLicense($role);
+        $licenses = app(OrganizationLicenseService::class);
+        $license = $licenses->import($token);
+        $user = User::factory()->create();
+        $user->systemRoles()->sync([SystemRole::where('slug', 'superadmin')->sole()->id]);
+        $this->actingAs($user);
+
+        $this->get(route('licenses.index'))->assertOk()
+            ->assertSee(route('licenses.destroy', $license->license_id));
+        $this->delete(route('licenses.destroy', $license->license_id))
+            ->assertRedirect(route('licenses.index'))->assertSessionHas('status');
+        $this->assertNotNull(\DB::table('issued_organization_licenses')->where('id', $license->id)->value('removed_at'));
+        $this->assertFalse(app(OrganizationEntitlementService::class)->hasFeature($role, 'plugins'));
+        $this->get(route('licenses.index'))->assertOk()->assertSee('Removed')
+            ->assertDontSee(route('licenses.destroy', $license->license_id));
+        $this->delete(route('licenses.destroy', $license->license_id))->assertNotFound();
+
+        $licenses->import($token);
+        $this->assertTrue(app(OrganizationEntitlementService::class)->hasFeature($role, 'plugins'));
+        $this->assertDatabaseCount('issued_organization_licenses', 1);
+
+        $otherLicense = $licenses->import($this->signedLicense($role));
+        $this->delete(route('licenses.destroy', $license->license_id))->assertRedirect();
+        $this->assertTrue(app(OrganizationEntitlementService::class)->hasFeature($role, 'plugins'));
+        $this->assertDatabaseHas('issued_organization_licenses', ['id' => $otherLicense->id, 'removed_at' => null]);
+
+        $entitlements = app(OrganizationEntitlementService::class);
+        $entitlements->grant($role, 'plugins', 'stripe', now()->addYear());
+        OrganizationSubscription::create([
+            'role_id' => $role->id, 'provider' => 'stripe', 'provider_subscription_id' => 'sub_removed_license',
+            'status' => 'active', 'plan_key' => 'management', 'billing_term' => 'year',
+        ]);
+        $this->delete(route('licenses.destroy', $otherLicense->license_id))->assertRedirect();
+        $this->assertTrue($entitlements->hasFeature($role, 'plugins'));
+    }
+
+    public function test_license_removal_requires_a_superadmin_and_preserves_license_identity(): void
+    {
+        $role = Role::factory()->create();
+        $token = $this->signedLicense($role);
+        $license = app(OrganizationLicenseService::class)->import($token);
+        $url = route('licenses.destroy', $license->license_id);
+        $this->delete($url)->assertRedirect(route('login'));
+        $user = User::factory()->create();
+        $this->actingAs($user)->delete($url)->assertForbidden();
+        $this->assertDatabaseHas('issued_organization_licenses', ['id' => $license->id, 'removed_at' => null]);
+
+        $user->systemRoles()->sync([SystemRole::where('slug', 'superadmin')->sole()->id]);
+        $user->unsetRelation('systemRoles');
+        $this->delete(route('licenses.destroy', (string) Str::uuid()))->assertNotFound();
+        $this->delete($url)->assertRedirect();
+
+        $differentLicense = $this->signedLicense($role, ['license_id' => $license->license_id, 'issued_at' => now()->subMinute()->timestamp]);
+        $this->post(route('licenses.store'), ['license' => $differentLicense])->assertSessionHasErrors('license');
+        $this->assertNotNull(\DB::table('issued_organization_licenses')->where('id', $license->id)->value('removed_at'));
+    }
+
     public function test_settings_managers_without_superadmin_do_not_see_licenses(): void
     {
         $user = User::factory()->create();

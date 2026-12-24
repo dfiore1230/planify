@@ -40,4 +40,18 @@ class OrganizationLicenseController extends Controller
 
         return redirect()->route('licenses.index')->with('status', "License {$license->license_id} imported.");
     }
+
+    public function destroy(Request $request, string $license): RedirectResponse
+    {
+        abort_unless($request->user()->hasSystemRoleSlug('superadmin'), 403);
+
+        $removed = DB::table('issued_organization_licenses')
+            ->where('license_id', $license)
+            ->whereNull('removed_at')
+            ->update(['removed_at' => now(), 'updated_at' => now()]);
+
+        abort_if($removed === 0, 404);
+
+        return redirect()->route('licenses.index')->with('status', "License {$license} removed from this installation.");
+    }
 }

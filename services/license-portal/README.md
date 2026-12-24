@@ -4,7 +4,8 @@
 administrator portal as one Docker Compose deployment. The portal issues the
 same installation- and organization-bound management licenses as the offline
 issuer. It does not process payments or change existing licenses. Imported
-licenses cannot be revoked through Planify.
+licenses can be removed from an individual Planify installation, but cannot be
+revoked centrally.
 
 The portal has its own single administrator username and password. Sessions
 expire after 30 minutes and end on restart. Failed sign-ins are limited across

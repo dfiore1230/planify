@@ -76,9 +76,9 @@ for the old one.
 2. On the issuer machine run `python3 tools/license-issuer/issuer.py` (on Windows,
    `py tools/license-issuer/issuer.py`). Choose the private PEM and enter both IDs.
    Enter the last valid UTC date or leave it blank for a perpetual license.
-3. Carefully confirm the details and save the signed `.license` file. Licenses
-   cannot be revoked through the application; issue another license to extend
-   access. An expiration date grants access through the end of that UTC date.
+3. Carefully confirm the details and save the signed `.license` file. Issue
+   another license to extend access. An expiration date grants access through
+   the end of that UTC date.
 4. Transfer the file to the authorized administrator. Paste its contents on the
    Organization licenses page, or run `php artisan license:import /path/to/file.license`
    on the Planify server. Both methods verify its signature, installation,
@@ -87,6 +87,12 @@ for the old one.
 Each license grants the three management features. Multiple licenses can coexist:
 access is granted while at least one valid license **or** a valid subscription
 grants it. Billing webhooks and conversion to Free do not revoke issued licenses.
+Superadmins can remove an imported license on the Organization licenses page.
+Removal affects only that installation, takes effect on the next entitlement
+check, and retains the license record. A valid signed license can be imported
+again to restore it; this is not central revocation. Removing one license does
+not affect other licenses or subscriptions. Self-hosted installations retain
+their existing free-feature behavior.
 Removing a licensed organization is blocked to preserve its license history. A
 database administrator can still alter the database, and losing or restoring
 the database can change stored grants; keep backups and restrict database access.

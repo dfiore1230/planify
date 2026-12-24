@@ -60,10 +60,18 @@ class OrganizationLicenseService
 
         $hash = hash('sha256', $payload);
         return DB::transaction(function () use ($data, $hash) {
-            $row = DB::table('issued_organization_licenses')->where('license_id', $data['license_id'])->first();
+            $row = DB::table('issued_organization_licenses')->where('license_id', $data['license_id'])->lockForUpdate()->first();
             if ($row) {
                 if (! hash_equals($row->payload_hash, $hash)) {
                     throw ValidationException::withMessages(['license' => 'This license ID has already been used for different license data.']);
+                }
+
+                if ($row->removed_at !== null) {
+                    DB::table('issued_organization_licenses')->where('id', $row->id)->update([
+                        'removed_at' => null,
+                        'updated_at' => now(),
+                    ]);
+                    $row->removed_at = null;
                 }
 
                 return $row;

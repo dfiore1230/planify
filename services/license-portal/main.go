@@ -155,7 +155,7 @@ var page = template.Must(template.New("page").Parse(`<!doctype html>
 <p><label>Password <input type="password" name="password" autocomplete="current-password" required></label></p>
 <button>Sign in</button></form>
 {{else}}
-<p>Licenses grant management features and cannot be revoked after import. Confirm the installation, organization and term.</p>
+<p>Licenses grant management features and cannot be revoked centrally. An installation administrator can remove an imported license locally. Confirm the installation, organization and term.</p>
 {{if .Token}}<p>License {{.ID}} created. Copy it or <a href="/download?id={{.ID}}">download it</a> for import in Planify.</p>
 <textarea rows="8" cols="80" readonly aria-label="Signed license">{{.Token}}</textarea>{{end}}
 <form method="post" action="/issue">

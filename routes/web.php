@@ -134,6 +134,7 @@ Route::middleware(['auth', 'verified', 'active'])->group(function ()
 {
     Route::get('/admin/licenses', [\App\Http\Controllers\OrganizationLicenseController::class, 'index'])->name('licenses.index');
     Route::post('/admin/licenses', [\App\Http\Controllers\OrganizationLicenseController::class, 'store'])->name('licenses.store');
+    Route::delete('/admin/licenses/{license}', [\App\Http\Controllers\OrganizationLicenseController::class, 'destroy'])->whereUuid('license')->name('licenses.destroy');
     Route::get('/assets/images', [ImageController::class, 'index'])->name('images.index');
     Route::post('/assets/images', [ImageController::class, 'store'])->name('images.store');
     Route::delete('/assets/images/{image}', [ImageController::class, 'destroy'])->name('images.destroy');

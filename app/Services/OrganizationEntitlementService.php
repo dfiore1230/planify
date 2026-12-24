@@ -86,6 +86,7 @@ class OrganizationEntitlementService
         if (in_array($featureKey, [self::EVENT_MANAGEMENT, self::PAYMENT_COLLECTION, self::PLUGINS], true)
             && DB::table('issued_organization_licenses')
                 ->where('role_id', $role->id)
+                ->whereNull('removed_at')
                 ->where(function ($query) {
                     $query->whereNull('expires_at')->orWhere('expires_at', '>', now()->utc());
                 })->exists()) {
